@@ -1,0 +1,160 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900">
+  <defs>
+    <style>
+      .title { font: 700 40px Arial, "PingFang SC", "Microsoft YaHei", sans-serif; fill: #111827; }
+      .layer-title { font: 700 21px Arial, "PingFang SC", "Microsoft YaHei", sans-serif; fill: #111827; }
+      .node { font: 700 18px Arial, "PingFang SC", "Microsoft YaHei", sans-serif; fill: #111827; }
+      .small { font: 13px Arial, "PingFang SC", "Microsoft YaHei", sans-serif; fill: #111827; }
+      .tiny { font: 12px Arial, "PingFang SC", "Microsoft YaHei", sans-serif; fill: #111827; }
+      .rule { font: 15px Arial, "PingFang SC", "Microsoft YaHei", sans-serif; fill: #111827; }
+      .box { fill: #fff; stroke: #111827; stroke-width: 1.5; rx: 4; }
+      .frontend { fill: #f3f8ff; stroke: #2563eb; stroke-width: 1.3; rx: 8; }
+      .control { fill: #f5fbf6; stroke: #16a34a; stroke-width: 1.3; rx: 8; }
+      .modules { fill: #fff8ec; stroke: #f59e0b; stroke-width: 1.3; rx: 8; }
+      .adapters { fill: #faf5ff; stroke: #8b5cf6; stroke-width: 1.3; rx: 8; }
+      .external { fill: #eefcff; stroke: #0891b2; stroke-width: 1.3; rx: 8; }
+      .runtime { fill: #f9fafb; stroke: #4b5563; stroke-width: 1.3; rx: 8; }
+      .rules { fill: #f9fafb; stroke: #4b5563; stroke-width: 1.3; rx: 8; }
+      .secret { fill: #fff2bf; stroke: #f59e0b; stroke-width: 1.6; rx: 5; }
+      .arrow { stroke: #111827; stroke-width: 2; fill: none; marker-end: url(#arrowhead); }
+      .arrow-both { stroke: #111827; stroke-width: 2; fill: none; marker-start: url(#arrowstart); marker-end: url(#arrowhead); }
+    </style>
+    <marker id="arrowhead" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto">
+      <path d="M0,0 L10,4 L0,8 Z" fill="#111827"/>
+    </marker>
+    <marker id="arrowstart" markerWidth="10" markerHeight="8" refX="1" refY="4" orient="auto">
+      <path d="M10,0 L0,4 L10,8 Z" fill="#111827"/>
+    </marker>
+  </defs>
+
+  <rect width="1600" height="900" fill="#ffffff"/>
+  <text x="800" y="45" text-anchor="middle" class="title">ClickHouse Operations Control Plane</text>
+
+  <!-- Frontend -->
+  <rect x="24" y="64" width="1552" height="58" class="frontend"/>
+  <text x="54" y="99" class="layer-title">Frontend 前端层</text>
+  <rect x="600" y="75" width="400" height="38" class="box"/>
+  <text x="800" y="100" text-anchor="middle" class="node">Browser / React SPA</text>
+
+  <!-- Control Plane -->
+  <rect x="24" y="150" width="1552" height="62" class="control"/>
+  <text x="54" y="187" class="layer-title">Control Plane 控制面</text>
+  <rect x="600" y="162" width="400" height="38" class="box"/>
+  <text x="800" y="187" text-anchor="middle" class="node">Control Plane Backend</text>
+  <rect x="1022" y="164" width="205" height="34" class="box"/>
+  <text x="1124.5" y="186" text-anchor="middle" class="small">Sole Aggregation Entry</text>
+  <line x1="800" y1="113" x2="800" y2="162" class="arrow"/>
+  <text x="820" y="139" class="small">REST / JSON</text>
+
+  <!-- Backend modules -->
+  <rect x="24" y="240" width="1552" height="180" class="modules"/>
+  <line x1="800" y1="200" x2="800" y2="240" class="arrow"/>
+  <text x="820" y="232" class="small">composed of / contains</text>
+  <text x="54" y="272" class="layer-title">Backend Modules</text>
+  <text x="54" y="302" class="layer-title">后端模块</text>
+
+  <rect x="248" y="254" width="202" height="44" class="box"/>
+  <text x="349" y="282" text-anchor="middle" class="node">ClusterService</text>
+  <text x="349" y="322" text-anchor="middle" class="tiny">DB metadata + K8s runtime view</text>
+  <text x="349" y="342" text-anchor="middle" class="tiny">Persistence, K8sAdapter</text>
+
+  <rect x="505" y="254" width="202" height="44" class="box"/>
+  <text x="606" y="282" text-anchor="middle" class="node">TaskOrchestrator</text>
+  <text x="606" y="322" text-anchor="middle" class="tiny">TaskExecutor + MySQL-persisted tasks</text>
+  <text x="606" y="342" text-anchor="middle" class="tiny">进程内线程池 + MySQL 持久化任务状态</text>
+  <rect x="508" y="355" width="190" height="32" class="box"/>
+  <text x="603" y="376" text-anchor="middle" class="small">business executors</text>
+
+  <rect x="760" y="254" width="202" height="44" class="box"/>
+  <text x="861" y="282" text-anchor="middle" class="node">DiagnosisEngine</text>
+  <text x="861" y="322" text-anchor="middle" class="tiny">K8s + SQL + Prometheus checks</text>
+
+  <rect x="1020" y="254" width="225" height="44" class="box"/>
+  <text x="1132.5" y="282" text-anchor="middle" class="node">MonitoringAggregator</text>
+  <text x="1132.5" y="322" text-anchor="middle" class="tiny">Prometheus first, per-metric fallback</text>
+
+  <rect x="1308" y="254" width="202" height="44" class="box"/>
+  <text x="1409" y="282" text-anchor="middle" class="node">CredentialService</text>
+  <text x="1409" y="322" text-anchor="middle" class="tiny">Secret + SQL + audit metadata</text>
+
+  <rect x="526" y="393" width="560" height="28" class="box" stroke="#f59e0b"/>
+  <text x="806" y="412" text-anchor="middle" class="small">Backend modules use adapters only / 后端模块统一经适配器访问外部系统</text>
+
+  <!-- Adapters -->
+  <rect x="24" y="440" width="1552" height="70" class="adapters"/>
+  <text x="54" y="480" class="layer-title">Adapters 适配器层</text>
+  <line x1="800" y1="421" x2="800" y2="440" class="arrow"/>
+  <rect x="266" y="453" width="200" height="44" class="box"/>
+  <text x="366" y="481" text-anchor="middle" class="node">K8sAdapter</text>
+  <rect x="548" y="453" width="260" height="44" class="box"/>
+  <text x="678" y="481" text-anchor="middle" class="node">ClickHouseSqlExecutor</text>
+  <rect x="955" y="453" width="215" height="44" class="box"/>
+  <text x="1062.5" y="481" text-anchor="middle" class="node">PrometheusClient</text>
+  <rect x="1258" y="453" width="210" height="44" class="box"/>
+  <text x="1363" y="481" text-anchor="middle" class="node">Persistence</text>
+
+  <!-- External systems -->
+  <rect x="24" y="530" width="1552" height="102" class="external"/>
+  <text x="54" y="566" class="layer-title">External Systems</text>
+  <text x="54" y="594" class="layer-title">外部系统</text>
+
+  <rect x="266" y="548" width="200" height="54" class="box"/>
+  <text x="366" y="581" text-anchor="middle" class="node">Kubernetes API</text>
+
+  <rect x="548" y="548" width="215" height="54" class="box"/>
+  <text x="655.5" y="581" text-anchor="middle" class="node">ClickHouse Cluster</text>
+  <rect x="850" y="548" width="200" height="54" class="box"/>
+  <text x="950" y="581" text-anchor="middle" class="node">ClickHouse Keeper</text>
+  <line x1="763" y1="575" x2="850" y2="575" class="arrow-both"/>
+  <text x="800" y="620" text-anchor="middle" class="small">Runtime Coordination / 运行时协调</text>
+
+  <rect x="1060" y="548" width="165" height="54" class="box"/>
+  <text x="1142.5" y="581" text-anchor="middle" class="node">Prometheus</text>
+
+  <rect x="1248" y="536" width="280" height="86" class="box"/>
+  <text x="1388" y="559" text-anchor="middle" class="node">MySQL</text>
+  <text x="1388" y="579" text-anchor="middle" class="tiny">Metadata, tasks, diagnosis history,</text>
+  <text x="1388" y="595" text-anchor="middle" class="tiny">credential refs, audit</text>
+  <text x="1388" y="611" text-anchor="middle" class="tiny">元数据、任务、诊断历史、凭据引用、审计</text>
+
+  <line x1="366" y1="497" x2="366" y2="548" class="arrow"/>
+  <line x1="678" y1="497" x2="655.5" y2="548" class="arrow"/>
+  <line x1="1062.5" y1="497" x2="1142.5" y2="548" class="arrow"/>
+  <line x1="1363" y1="497" x2="1388" y2="536" class="arrow"/>
+
+  <!-- Kubernetes runtime resources -->
+  <rect x="142" y="650" width="575" height="126" class="runtime"/>
+  <line x1="366" y1="602" x2="366" y2="650" class="arrow"/>
+  <text x="429.5" y="676" text-anchor="middle" class="layer-title">Kubernetes / UPMIO Runtime Resources</text>
+  <rect x="164" y="685" width="118" height="33" class="box"/>
+  <text x="223" y="707" text-anchor="middle" class="small">UnitSet</text>
+  <rect x="298" y="685" width="124" height="33" class="box"/>
+  <text x="360" y="707" text-anchor="middle" class="small">Unit</text>
+  <rect x="446" y="685" width="128" height="33" class="box"/>
+  <text x="510" y="707" text-anchor="middle" class="small">Pod</text>
+  <rect x="590" y="685" width="108" height="33" class="box"/>
+  <text x="644" y="707" text-anchor="middle" class="small">PVC</text>
+
+  <rect x="164" y="728" width="118" height="33" class="box"/>
+  <text x="223" y="750" text-anchor="middle" class="small">Service</text>
+  <rect x="298" y="728" width="124" height="33" class="box"/>
+  <text x="360" y="750" text-anchor="middle" class="small">Event</text>
+  <rect x="444" y="724" width="130" height="42" class="secret"/>
+  <text x="509" y="738" text-anchor="middle" class="small">Secret</text>
+  <text x="509" y="752" text-anchor="middle" class="tiny">Only password storage</text>
+  <text x="509" y="764" text-anchor="middle" class="tiny">密码本体唯一存储</text>
+  <rect x="590" y="728" width="108" height="33" class="box"/>
+  <text x="644" y="750" text-anchor="middle" class="small">PodMonitor</text>
+
+  <!-- Access rules -->
+  <rect x="22" y="790" width="1556" height="92" class="rules"/>
+  <text x="48" y="846" class="layer-title">Access Rules / 访问规则</text>
+  <text x="302" y="813" class="rule">• Frontend -> Backend REST only</text>
+  <text x="302" y="839" class="rule">• No frontend direct access to K8s / Prometheus / ClickHouse / Secret</text>
+  <text x="302" y="865" class="rule">• K8sAdapter -> Kubernetes API only</text>
+  <text x="805" y="822" class="rule">• ClickHouseSqlExecutor -> ClickHouse Cluster only</text>
+  <text x="805" y="854" class="rule">• PrometheusClient -> Prometheus only</text>
+  <text x="1212" y="813" class="rule">• Persistence -> MySQL only</text>
+  <text x="1212" y="839" class="rule">• No message queue</text>
+  <text x="1212" y="865" class="rule">• No multi-control-plane leader election</text>
+</svg>
