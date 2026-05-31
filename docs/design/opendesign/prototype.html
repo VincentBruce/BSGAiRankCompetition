@@ -1,0 +1,1769 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>ClickHouse 运维管理控制台 · UPMIO Operator</title>
+  <style>
+:root {
+  /* ─── Surface ─────────────────────────────────────────────────────
+   * Dark void: pure black canvas, near-black surfaces.
+   * The black is absolute (#000000) — never softened to dark gray. */
+  --bg: #000000;             /* Pure Black — the page canvas, absolute */
+  --surface: #141414;        /* Near Black — buttons, lifted dark surfaces */
+  --surface-warm: var(--surface); /* alias — no warm tier in the cool-neutral palette */
+
+  /* ─── Foreground ──────────────────────────────────────────────────
+   * Pure White on black for primary, Silver for secondary.
+   * All neutrals are perfectly neutral — no warm undertone. */
+  --fg: #ffffff;             /* Pure White — primary text on dark surfaces */
+  --fg-2: #a0a0a0;           /* Silver — secondary body text on dark */
+  --muted: #a0a0a0;          /* Silver — captions, muted content */
+  --meta: #585858;           /* Mid Gray — metadata, deepest neutral text */
+
+  /* ─── Border ──────────────────────────────────────────────────────
+   * Charcoal at 80% opacity — the workhorse for all card containment.
+   * Deep charcoal for inner separators that should not visually compete. */
+  --border: rgba(65, 65, 65, 0.8); /* Charcoal — primary card edge */
+  --border-soft: #343434;    /* Deep Charcoal — inner separator, quieter */
+
+  /* ─── Accent ──────────────────────────────────────────────────────
+   * Neon Volt — the literal ClickHouse brand mark. Sole chromatic
+   * interruption on the obsidian canvas. Used on CTAs, link hovers,
+   * featured borders. Hover/active swap to dark variants per DESIGN.md:
+   * the neon CTA's hover INVERTS to near-black bg; active dims to pale. */
+  --accent: #faff69;         /* Neon Volt — signature acid yellow-green */
+  --accent-on: #151515;      /* Near Black text on neon — maximum readability */
+  --accent-hover: #1d1d1d;   /* Brand-specific: neon CTA inverts to dark on hover */
+  --accent-active: #f4f692;  /* Pale Yellow — DESIGN.md active/pressed state */
+
+  /* ─── Semantic ────────────────────────────────────────────────────
+   * Forest Green doubles as success — it's already the brand's
+   * "Get Started" CTA color, so it's natively part of the palette.
+   * Warn and danger use schema defaults to stay distinguishable. */
+  --success: #166534;        /* Forest Green — brand-aligned secondary CTA / success */
+  --warn: #eab308;
+  --danger: #dc2626;
+
+  /* ─── Typography ──────────────────────────────────────────────────
+   * Inter is the primary face — full weight spectrum (400/500/600/700/900).
+   * Basier is the secondary display face for feature anchors at weight 600.
+   * Inconsolata for code blocks at weight 600 — terminal-like rendering. */
+  --font-display: "Inter", "Basier", Arial, Helvetica, ui-sans-serif, system-ui, sans-serif;
+  --font-body: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+  --font-mono: "Inconsolata", ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Monaco, Consolas, monospace;
+
+  /* Type scale — DESIGN.md §3. 96px display mega, 72px hero, 36px feature.
+   * Weight 900 is reserved for --text-4xl in components; 700 carries the
+   * rest. Tight leading at scale — text feels architectural. */
+  --text-xs: 12px;           /* Small — smallest text */
+  --text-sm: 14px;           /* Caption / Uppercase Label (1.4px tracking) */
+  --text-base: 16px;         /* Body / Button / Code */
+  --text-lg: 20px;           /* Feature Title */
+  --text-xl: 24px;           /* Sub-heading / Card title */
+  --text-2xl: 36px;          /* Feature Heading (Basier 600) */
+  --text-3xl: 72px;          /* Display / Hero (Inter 700) */
+  --text-4xl: 96px;          /* Display Mega — Inter Black (900) */
+
+  --leading-body: 1.5;
+  --leading-tight: 1.0;      /* Display ultra-tight — physical mass */
+  --tracking-display: normal; /* DESIGN.md: normal letter-spacing on display */
+
+  /* ─── Spacing ─────────────────────────────────────────────────────
+   * 8px base grid. Section vertical spacing 48–64px (generous). */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-12: 48px;
+
+  --section-y-desktop: 64px; /* DESIGN.md: 48–64px generous section rhythm */
+  --section-y-tablet: 48px;
+  --section-y-phone: 32px;
+
+  /* ─── Radius ──────────────────────────────────────────────────────
+   * Sharp (4px) on buttons / badges / code blocks — database precision.
+   * Comfortable (8px) on cards. Never round corners beyond 8px. */
+  --radius-sm: 4px;          /* Sharp — buttons, badges, small elements */
+  --radius-md: 8px;          /* Comfortable — cards, containers */
+  --radius-lg: 8px;          /* Same — DESIGN.md caps radius at 8px */
+  --radius-pill: 9999px;     /* Pill — toggle indicators, status badges */
+
+  /* ─── Elevation ───────────────────────────────────────────────────
+   * Shadows are barely visible on black — depth comes from borders.
+   * Level 2 subtle shadow declared for parity; the real depth signal
+   * is --elev-ring (charcoal hairline) and neon-border highlights. */
+  --elev-flat: none;
+  --elev-ring: 0 0 0 1px var(--border);
+  --elev-raised: 0 1px 3px rgba(0, 0, 0, 0.1), 0 1px 2px -1px rgba(0, 0, 0, 0.1);
+
+  /* ─── Focus ring ──────────────────────────────────────────────────
+   * Neon-tinted focus — unified interactive feedback signal across
+   * links, buttons, and inputs. Always shifts toward the accent. */
+  --focus-ring: 0 0 0 3px color-mix(in oklab, var(--accent), transparent 70%);
+
+  /* ─── Motion ──────────────────────────────────────────────────────
+   * Standard durations — ClickHouse's intensity is in color and weight,
+   * not motion. Snappy enough to feel performant. */
+  --motion-fast: 150ms;
+  --motion-base: 200ms;
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+
+  /* ─── Layout ──────────────────────────────────────────────────────
+   * 1280px container — wide enough for multi-column dense data layouts
+   * while still tractable on standard desktops (DESIGN.md tops at 2200px
+   * for ultra-wide; 1280px is the workable default). */
+  --container-max: 1280px;
+  --container-gutter-desktop: 24px;
+  --container-gutter-tablet: 16px;
+  --container-gutter-phone: 12px;
+}
+
+    *, *::before, *::after { box-sizing: border-box; }
+    html { -webkit-text-size-adjust: 100%; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--fg);
+      font-family: var(--font-body);
+      font-size: var(--text-base);
+      line-height: var(--leading-body);
+      text-rendering: optimizeLegibility;
+      -webkit-font-smoothing: antialiased;
+    }
+    button, input, select { font: inherit; }
+    button { cursor: pointer; }
+    a { color: inherit; text-decoration: none; }
+    h1, h2, h3, h4, p { margin: 0; }
+    h1, h2, h3, h4 { font-family: var(--font-display); text-wrap: balance; }
+    p { text-wrap: pretty; }
+
+    .app-shell {
+      position: relative;
+      display: grid;
+      grid-template-columns: 264px minmax(0, 1fr);
+      min-height: 100vh;
+    }
+    .app-shell::before {
+      content: "";
+      position: fixed;
+      top: 64px;
+      left: 0;
+      right: 0;
+      z-index: 35;
+      height: 1px;
+      background: var(--border);
+      pointer-events: none;
+    }
+    .sidebar {
+      position: sticky;
+      top: 0;
+      height: 100vh;
+      border-right: 1px solid var(--border);
+      background: color-mix(in oklab, var(--bg), var(--surface) 24%);
+      padding: 0 var(--space-5) var(--space-5);
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-5);
+    }
+    .brand {
+      min-height: 64px;
+      display: grid;
+      align-content: center;
+      gap: var(--space-1);
+    }
+    .brand-mark { display: flex; align-items: center; gap: var(--space-3); font-weight: 900; letter-spacing: var(--tracking-display); }
+    .brand-box { width: 28px; height: 28px; border: 1px solid var(--accent); border-radius: var(--radius-sm); position: relative; }
+    .brand-box::before, .brand-box::after { content: ""; position: absolute; top: 5px; bottom: 5px; width: 4px; background: var(--accent); }
+    .brand-box::before { left: 6px; }
+    .brand-box::after { right: 6px; }
+    .brand small, .nav-label, .micro, .eyebrow {
+      color: var(--muted);
+      font-family: var(--font-mono);
+      font-size: var(--text-xs);
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+    .nav { display: grid; gap: var(--space-2); }
+    .nav button {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: center;
+      gap: var(--space-2);
+      width: 100%;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--fg-2);
+      border-radius: var(--radius-sm);
+      padding: var(--space-3) var(--space-3);
+      text-align: left;
+      transition: background var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard), border-color var(--motion-fast) var(--ease-standard);
+    }
+    .nav button:hover, .nav button.active { background: var(--surface); color: var(--fg); border-color: var(--border); }
+    .nav button.active { box-shadow: inset 2px 0 0 var(--accent); }
+    .nav-main { display: grid; gap: var(--space-1); min-width: 0; }
+    .nav-main strong { font-size: var(--text-sm); line-height: 1.1; white-space: nowrap; }
+    .nav-main span { color: var(--muted); font-family: var(--font-mono); font-size: var(--text-xs); letter-spacing: 0.08em; text-transform: uppercase; }
+    .nav-status {
+      align-self: start;
+      width: 8px;
+      height: 8px;
+      border-radius: var(--radius-pill);
+      background: var(--accent);
+      box-shadow: 0 0 0 3px color-mix(in oklab, var(--accent), transparent 82%);
+    }
+    .nav-copy { grid-column: 1 / -1; color: var(--muted); font-size: var(--text-xs); line-height: 1.35; }
+    .sidebar-note { margin-top: auto; border: 1px solid var(--border); border-radius: var(--radius-md); padding: var(--space-4); color: var(--muted); font-size: var(--text-sm); }
+    .sidebar-note > strong { display: block; color: var(--fg); margin-bottom: var(--space-1); }
+    .sidebar-kv { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); margin-top: var(--space-4); }
+    .mini-stat {
+      min-height: 58px;
+      display: grid;
+      align-content: center;
+      gap: 2px;
+      border: 1px solid var(--border-soft);
+      border-radius: var(--radius-md);
+      padding: var(--space-3);
+      background: color-mix(in oklab, var(--surface), var(--bg) 28%);
+    }
+    .mini-stat span { color: var(--muted); font-size: var(--text-xs); line-height: 1.2; }
+    .mini-stat strong { display: block; color: var(--fg); font-family: var(--font-display); font-size: var(--text-lg); line-height: 1; }
+
+    .main { min-width: 0; }
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: var(--space-4);
+      min-height: 64px;
+      padding: var(--space-3) var(--space-6);
+      background: color-mix(in oklab, var(--bg), transparent 10%);
+      backdrop-filter: blur(16px);
+    }
+    .scope { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+    .inline-dot {
+      display: inline-block;
+      width: 8px;
+      height: 8px;
+      border-radius: var(--radius-pill);
+      background: var(--accent);
+      box-shadow: 0 0 0 3px color-mix(in oklab, var(--accent), transparent 82%);
+    }
+    .content { padding: var(--space-4); max-width: 1640px; margin: 0 auto; }
+    .page { display: none; }
+    .page.active { display: grid; gap: var(--space-4); }
+    .page-head, .console-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: var(--space-4);
+      min-height: 44px;
+    }
+    .page-title, .console-title { display: grid; gap: var(--space-1); }
+    .page-title h1, .console-title h1 {
+      font-size: clamp(var(--text-xl), 2.2vw, var(--text-2xl));
+      line-height: 1.08;
+      font-weight: 800;
+    }
+    .page-title .lead, .console-title .lead { color: var(--muted); max-width: 88ch; font-size: var(--text-sm); }
+    .toolbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: end;
+      gap: var(--space-3);
+      flex-wrap: wrap;
+      padding-bottom: var(--space-2);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .panel, .card, .modal-card, .drawer {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      box-shadow: var(--elev-raised);
+    }
+    .panel { padding: var(--space-4); }
+    .panel-tight { padding: var(--space-3); }
+    .grid { display: grid; gap: var(--space-3); }
+    .grid.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .grid.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .grid.four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    .grid.six { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+    .summary-grid { display: grid; grid-template-columns: 1.4fr repeat(7, minmax(118px, 1fr)); gap: var(--space-3); }
+    .grid.main-aside { grid-template-columns: minmax(0, 1fr) 360px; align-items: start; }
+    .row { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; }
+    .row-between { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap; }
+    .row-nowrap { display: flex; align-items: center; gap: var(--space-2); flex-wrap: nowrap; }
+    .stack { display: grid; gap: var(--space-3); }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 34px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 0 var(--space-3);
+      background: var(--surface);
+      color: var(--fg);
+      font-size: var(--text-sm);
+      font-weight: 700;
+      white-space: nowrap;
+      transition: background var(--motion-fast) var(--ease-standard), border-color var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard), transform var(--motion-fast) var(--ease-standard);
+    }
+    .btn:hover { background: var(--accent-hover); border-color: var(--accent); }
+    .btn:active { color: var(--accent-active); transform: translateY(1px); }
+    .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-on); }
+    .btn.primary:hover { background: var(--accent-hover); color: var(--accent-active); }
+    .btn.ghost { background: transparent; }
+    .btn.danger:hover { border-color: var(--danger); color: var(--danger); }
+    .btn:disabled { cursor: not-allowed; color: var(--meta); border-color: var(--border-soft); background: color-mix(in oklab, var(--surface), var(--bg) 42%); }
+
+    .field { display: grid; gap: var(--space-2); }
+    .field label { color: var(--fg-2); font-size: var(--text-sm); font-weight: 700; }
+    .field input, .field select {
+      min-height: 36px;
+      width: 100%;
+      color: var(--fg);
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 0 var(--space-3);
+    }
+    .field input:focus, .field select:focus, .btn:focus-visible, .nav button:focus-visible {
+      outline: none;
+      box-shadow: var(--focus-ring);
+      border-color: var(--accent);
+    }
+    .field input[readonly] { color: var(--muted); background: color-mix(in oklab, var(--surface), var(--bg) 45%); }
+    .hint { color: var(--muted); font-size: var(--text-xs); }
+    .error { color: var(--danger); font-size: var(--text-xs); min-height: 18px; }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: var(--space-2);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-pill);
+      padding: var(--space-1) var(--space-3);
+      color: var(--muted);
+      background: color-mix(in oklab, var(--surface), var(--bg) 28%);
+      font-family: var(--font-mono);
+      font-size: var(--text-xs);
+      line-height: 1.25;
+      white-space: normal;
+      max-width: 100%;
+    }
+    .badge::before { content: ""; width: 7px; height: 7px; border-radius: var(--radius-pill); background: var(--muted); }
+    .badge.pass::before { background: var(--success); }
+    .badge.warn::before { background: var(--warn); }
+    .badge.fail::before { background: var(--danger); }
+    .badge.run::before { background: var(--accent); }
+    .badge.neutral::before { background: var(--meta); }
+    .label { color: var(--muted); font-family: var(--font-mono); font-size: var(--text-xs); text-transform: uppercase; letter-spacing: 0.08em; }
+    .value { color: var(--fg); font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+    .metric, .summary-card {
+      display: grid;
+      gap: var(--space-2);
+      padding: var(--space-3);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      background: color-mix(in oklab, var(--surface), var(--bg) 18%);
+      min-height: 108px;
+    }
+    .summary-card { min-height: 84px; align-content: start; min-width: 0; }
+    .summary-card.primary { border-color: var(--accent); }
+    .metric strong, .summary-card strong { font-family: var(--font-display); font-size: var(--text-lg); line-height: 1.08; }
+    .summary-card .badge { width: fit-content; }
+    .metric.compact { min-height: 96px; }
+    .metric.dense { min-height: auto; }
+    .collection-status {
+      display: grid;
+      gap: var(--space-3);
+      padding: var(--space-3);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      background: color-mix(in oklab, var(--surface), var(--bg) 18%);
+    }
+    .collection-status-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: var(--space-3);
+    }
+    .collection-status h3 { font-size: var(--text-lg); line-height: 1.15; }
+    .collection-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: var(--space-2);
+    }
+    .collection-note {
+      border-top: 1px solid var(--border-soft);
+      padding-top: var(--space-3);
+      color: var(--muted);
+      font-size: var(--text-xs);
+    }
+
+    .table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius-md); }
+    table { width: 100%; border-collapse: collapse; min-width: 980px; }
+    th, td { padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--border); text-align: left; vertical-align: middle; font-size: var(--text-sm); }
+    th { color: var(--muted); font-family: var(--font-mono); font-size: var(--text-xs); letter-spacing: 0.08em; text-transform: uppercase; font-weight: 700; }
+    tr:last-child td { border-bottom: 0; }
+    tbody tr:hover { background: color-mix(in oklab, var(--surface), var(--fg) 3%); }
+    .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+    .name-cell { display: grid; gap: var(--space-1); }
+    .name-cell strong { font-size: var(--text-sm); }
+    .name-cell span { color: var(--muted); font-family: var(--font-mono); font-size: var(--text-xs); }
+    .status-cell { display: grid; gap: var(--space-1); min-width: 132px; }
+    .status-cell em { color: var(--muted); font-style: normal; font-size: var(--text-xs); }
+    .action-cell { display: flex; align-items: center; gap: var(--space-2); flex-wrap: nowrap; white-space: nowrap; }
+    .danger-soft { color: var(--muted); border-color: var(--border-soft); opacity: 0.78; }
+
+    .tabs { display: flex; gap: var(--space-2); overflow-x: auto; border-bottom: 1px solid var(--border); padding-bottom: var(--space-2); }
+    .tab {
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--muted);
+      border-radius: var(--radius-sm);
+      padding: var(--space-2) var(--space-3);
+      white-space: nowrap;
+    }
+    .tab:hover, .tab.active { background: var(--surface); border-color: var(--border); color: var(--fg); }
+    .tab-panel { display: none; }
+    .tab-panel.active { display: grid; gap: var(--space-4); }
+
+    .timeline { display: grid; gap: var(--space-3); }
+    .step {
+      display: grid;
+      grid-template-columns: 26px minmax(0, 1fr) auto;
+      gap: var(--space-2);
+      align-items: start;
+      padding: var(--space-2);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      background: color-mix(in oklab, var(--surface), var(--bg) 18%);
+    }
+    .step-dot { width: 22px; height: 22px; display: grid; place-items: center; border: 1px solid var(--border); border-radius: var(--radius-pill); color: var(--muted); font-family: var(--font-mono); font-size: var(--text-xs); }
+    .step.done .step-dot { border-color: var(--success); color: var(--success); }
+    .step.running .step-dot { border-color: var(--accent); color: var(--accent); }
+    .step.fail .step-dot { border-color: var(--danger); color: var(--danger); }
+    .step h4 { font-size: var(--text-sm); font-weight: 800; }
+    .step p { color: var(--muted); font-size: var(--text-xs); }
+    .unit-section { display: grid; gap: var(--space-3); }
+    .unit-section h3 { font-size: var(--text-lg); }
+    .unit-section table { min-width: 680px; }
+    .unit-section table.service-table { min-width: 1060px; }
+    .unit-section table.pvc-table { min-width: 860px; }
+    .snapshot-note {
+      display: flex;
+      align-items: flex-start;
+      gap: var(--space-2);
+      padding-top: var(--space-2);
+      border-top: 1px solid var(--border-soft);
+      color: var(--muted);
+      font-size: var(--text-xs);
+    }
+    .snapshot-note::before {
+      content: "";
+      flex: 0 0 7px;
+      width: 7px;
+      height: 7px;
+      margin-top: 7px;
+      border-radius: var(--radius-pill);
+      background: var(--accent);
+    }
+    .report-card {
+      display: grid;
+      grid-template-columns: minmax(178px, 0.34fr) minmax(0, 1fr) minmax(250px, 0.72fr);
+      gap: var(--space-3);
+      align-items: start;
+      padding: var(--space-3);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      background: color-mix(in oklab, var(--surface), var(--bg) 18%);
+    }
+    .report-card strong { font-size: var(--text-lg); }
+    .report-title { display: grid; gap: var(--space-2); align-content: start; }
+    .report-title .row-between { align-items: flex-start; }
+    .report-title strong { line-height: 1.15; }
+    .evidence { border-left: 1px solid var(--border); padding-left: var(--space-3); color: var(--muted); font-size: var(--text-xs); }
+    .info-card {
+      display: grid;
+      gap: var(--space-3);
+      padding: var(--space-3);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      background: color-mix(in oklab, var(--surface), var(--bg) 18%);
+    }
+    .info-card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--space-3); }
+    .info-card h3 { font-size: var(--text-lg); line-height: 1.15; }
+    .spark { display: grid; grid-template-columns: repeat(12, 1fr); align-items: end; gap: var(--space-1); height: 34px; }
+    .spark i { display: block; min-height: 4px; height: var(--h); background: color-mix(in oklab, var(--accent), var(--surface) 42%); border-radius: var(--radius-sm) var(--radius-sm) 0 0; }
+    .source-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
+    .task-meta { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
+    .task-guard { border: 1px solid var(--border); border-radius: var(--radius-md); padding: var(--space-3); background: color-mix(in oklab, var(--surface), var(--accent) 4%); color: var(--muted); font-size: var(--text-xs); }
+    .failure-note { border: 1px solid color-mix(in oklab, var(--danger), var(--border) 65%); border-radius: var(--radius-md); padding: var(--space-3); color: var(--muted); font-size: var(--text-xs); }
+
+    .drawer-backdrop, .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: color-mix(in oklab, var(--bg), transparent 18%);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity var(--motion-base) var(--ease-standard);
+      z-index: 50;
+    }
+    .drawer {
+      position: fixed;
+      top: 0;
+      right: 0;
+      width: min(520px, 100vw);
+      height: 100vh;
+      z-index: 60;
+      transform: translateX(100%);
+      transition: transform var(--motion-base) var(--ease-standard);
+      padding: var(--space-5);
+      display: grid;
+      grid-template-rows: auto minmax(0, 1fr);
+      gap: var(--space-4);
+      border-radius: 0;
+      overflow: hidden;
+    }
+    body.drawer-open .drawer { transform: translateX(0); }
+    body.drawer-open .drawer-backdrop { opacity: 1; pointer-events: auto; }
+    .drawer-body { overflow: auto; display: grid; gap: var(--space-4); padding-right: var(--space-1); }
+
+    .modal-backdrop { display: grid; place-items: center; padding: var(--space-5); }
+    body.secret-modal-open #secretModal,
+    body.delete-modal-open #deleteModal { opacity: 1; pointer-events: auto; }
+    .modal-card { width: min(560px, 100%); padding: var(--space-5); display: grid; gap: var(--space-4); }
+    .modal-card.wide { width: min(720px, 100%); }
+    .secret-value { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: var(--space-3); background: var(--bg); }
+    .risk-list, .checklist-mini, .acceptance-grid { display: grid; gap: var(--space-2); }
+    .risk-item, .check-row, .acceptance-item {
+      display: grid;
+      grid-template-columns: minmax(120px, 0.45fr) minmax(0, 1fr) auto;
+      gap: var(--space-2);
+      align-items: center;
+      padding: var(--space-2);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      background: color-mix(in oklab, var(--surface), var(--bg) 24%);
+      font-size: var(--text-xs);
+    }
+    .check-row strong, .acceptance-item strong { font-size: var(--text-sm); }
+    .risk-item p, .check-row p, .acceptance-item p { color: var(--muted); }
+    .form-check { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2); border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg); }
+    .form-check input { width: auto; }
+
+    @media (max-width: 1080px) {
+      .app-shell { grid-template-columns: 1fr; }
+      .app-shell::before { display: none; }
+      .sidebar { position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--border); padding: var(--space-5); }
+      .brand { min-height: auto; padding-bottom: var(--space-4); border-bottom: 1px solid var(--border); }
+      .topbar { border-bottom: 1px solid var(--border); }
+      .nav { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      .sidebar-note { display: none; }
+      .grid.main-aside, .grid.two, .grid.three, .grid.four, .grid.six, .summary-grid { grid-template-columns: 1fr; }
+      .report-card { grid-template-columns: 1fr; }
+      .evidence { border-left: 0; border-top: 1px solid var(--border); padding-left: 0; padding-top: var(--space-3); }
+      .page-head, .console-head, .topbar { align-items: flex-start; }
+    }
+    @media (max-width: 680px) {
+      .content, .topbar, .sidebar { padding: var(--space-3); }
+      .nav { grid-template-columns: 1fr 1fr; }
+      .page-title h1 { font-size: var(--text-2xl); }
+      .grid.four, .grid.six { grid-template-columns: 1fr; }
+      .step { grid-template-columns: 22px minmax(0, 1fr); }
+      .step .badge { grid-column: 2; width: max-content; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-mark"><span class="brand-box" aria-hidden="true"></span><span>ClickHouse Ops</span></div>
+        <small>UPMIO 运维平台</small>
+      </div>
+      <div class="nav-label">主菜单</div>
+      <nav class="nav" aria-label="主导航">
+        <button class="active" data-page-target="list">
+          <span class="nav-main"><span>集群</span><strong>集群列表</strong></span>
+          <span class="nav-copy">生命周期入口，创建与查看详情从这里进入。</span>
+        </button>
+        <button data-page-target="operations">
+          <span class="nav-main"><span>任务</span><strong>任务中心</strong></span>
+          <span class="nav-status" aria-label="有进行中任务"></span>
+          <span class="nav-copy">操作任务记录与执行进度跟踪。</span>
+        </button>
+        <button data-page-target="reference">
+          <span class="nav-main"><span>说明</span><strong>信息来源</strong></span>
+          <span class="nav-copy">平台记录、运行状态、指标和凭据来源说明。</span>
+        </button>
+      </nav>
+      <div class="sidebar-note">
+        <strong>系统概览</strong>
+        <p>左侧只保留全局入口；健康诊断、监控、运维和凭据位于集群详情内部 Tab。</p>
+        <div class="sidebar-kv">
+          <div class="mini-stat"><span>正常集群</span><strong>2</strong></div>
+          <div class="mini-stat"><span>需关注</span><strong>1</strong></div>
+          <div class="mini-stat"><span>进行中任务</span><strong>1</strong></div>
+          <div class="mini-stat"><span>所属环境</span><strong>ns</strong></div>
+        </div>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar" data-od-id="topbar">
+        <div class="scope">
+          <span class="badge pass">系统已就绪</span>
+          <span class="badge neutral">所属环境：analytics-prod</span>
+          <span class="badge warn">部分指标缺失</span>
+        </div>
+        <button class="btn ghost" id="openTaskDrawer">任务进度 <span class="inline-dot" aria-label="进行中任务"></span></button>
+      </header>
+
+      <div class="content">
+        <section class="page active" id="page-list" data-od-id="clusters-list">
+          <div class="console-head">
+            <div class="console-title">
+              <h1>ClickHouse 集群</h1>
+              <p class="lead">系统后台汇总生命周期、健康、监控和 Day2 运维状态。</p>
+            </div>
+            <button class="btn primary" data-page-target="create">创建集群</button>
+          </div>
+
+          <div class="panel grid">
+            <div class="toolbar">
+              <div class="row">
+                <div class="field" style="width: min(360px, 100%);">
+                  <label for="clusterSearch">搜索</label>
+                  <input id="clusterSearch" type="search" placeholder="集群名 / 所属环境" />
+                </div>
+                <div class="field">
+                  <label for="statusFilter">状态筛选</label>
+                  <select id="statusFilter">
+                    <option value="all">全部状态</option>
+                    <option value="ready">运行正常</option>
+                    <option value="warn">需关注</option>
+                    <option value="creating">创建中</option>
+                  </select>
+                </div>
+              </div>
+              <div class="row-nowrap">
+                <span class="badge neutral">默认版本 26.3.9.8</span>
+                <span class="badge warn">同集群单活跃任务</span>
+              </div>
+            </div>
+
+            <div class="table-wrap">
+              <table aria-label="ClickHouse 集群列表">
+                <thead>
+                  <tr>
+                    <th>集群</th>
+                    <th>所属环境</th>
+                    <th>ClickHouse 副本</th>
+                    <th>Keeper 副本</th>
+                    <th>就绪状态</th>
+                    <th>监控状态</th>
+                    <th>最近操作</th>
+                    <th>创建时间</th>
+                    <th>操作</th>
+                  </tr>
+                </thead>
+                <tbody id="clusterRows">
+                  <tr data-status="warn" data-name="ch-prod-olap analytics-prod">
+                    <td><span class="name-cell"><strong>ch-prod-olap</strong><span>version 26.3.9.8</span></span></td>
+                    <td class="mono">analytics-prod</td>
+                    <td class="mono">2</td>
+                    <td class="mono">3 固定</td>
+                    <td><span class="status-cell"><span class="badge warn">就绪 · 需关注</span><em>Pod 已就绪，存在可验收告警</em></span></td>
+                    <td><span class="status-cell"><span class="badge warn">部分指标缺失</span><em>内存采样缺失，CPU 正常</em></span></td>
+                    <td><span class="status-cell"><span class="badge run">诊断中</span><em>四层健康诊断执行中</em></span></td>
+                    <td class="mono">2026-05-17 09:42</td>
+                    <td><span class="action-cell"><button class="btn primary" data-page-target="detail" data-tab-target="overview">查看详情</button><button class="btn ghost danger-soft" data-delete-cluster="ch-prod-olap" data-delete-namespace="analytics-prod">删除</button></span></td>
+                  </tr>
+                  <tr data-status="ready" data-name="ch-payment-rt payments-prod">
+                    <td><span class="name-cell"><strong>ch-payment-rt</strong><span>version 26.3.9.8</span></span></td>
+                    <td class="mono">payments-prod</td>
+                    <td class="mono">3</td>
+                    <td class="mono">3 固定</td>
+                    <td><span class="status-cell"><span class="badge pass">运行正常</span><em>全部 Unit 已就绪</em></span></td>
+                    <td><span class="status-cell"><span class="badge pass">指标完整</span><em>基础指标完整</em></span></td>
+                    <td><span class="status-cell"><span class="badge pass">重启完成</span><em>滚动重启已完成</em></span></td>
+                    <td class="mono">2026-05-09 14:18</td>
+                    <td><span class="action-cell"><button class="btn primary" data-page-target="detail" data-tab-target="overview">查看详情</button><button class="btn ghost danger-soft" data-delete-cluster="ch-payment-rt" data-delete-namespace="payments-prod">删除</button></span></td>
+                  </tr>
+                  <tr data-status="creating" data-name="ch-audit-lake audit-prod">
+                    <td><span class="name-cell"><strong>ch-audit-lake</strong><span>version 26.3.9.8</span></span></td>
+                    <td class="mono">audit-prod</td>
+                    <td class="mono">2</td>
+                    <td class="mono">3 固定</td>
+                    <td><span class="status-cell"><span class="badge run">创建中</span><em>Keeper 就绪后创建 ClickHouse UnitSet</em></span></td>
+                    <td><span class="status-cell"><span class="badge neutral">等待采集</span><em>等待目标 Pod 出现</em></span></td>
+                    <td><span class="status-cell"><span class="badge run">创建集群</span><em>阶段进度由任务进度跟踪</em></span></td>
+                    <td class="mono">2026-05-27 10:06</td>
+                    <td><span class="action-cell"><button class="btn primary" data-page-target="detail" data-tab-target="overview">查看详情</button><button class="btn ghost danger-soft" data-delete-cluster="ch-audit-lake" data-delete-namespace="audit-prod">删除</button></span></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <section class="page" id="page-create" data-od-id="cluster-create">
+          <div class="page-head">
+            <div class="page-title">
+              <h1>创建 ClickHouse 集群</h1>
+              <p class="lead">提交创建请求后，由系统后台编排 Keeper 与 ClickHouse 资源。</p>
+            </div>
+            <button class="btn ghost" data-page-target="list">返回列表</button>
+          </div>
+
+          <div class="grid main-aside">
+            <form class="panel grid" id="createForm" novalidate>
+              <div class="grid three">
+                <div class="field">
+                  <label for="clusterName">集群名称</label>
+                  <input id="clusterName" name="clusterName" value="ch-audit-lake" required pattern="^[a-z0-9]([a-z0-9-]{1,38}[a-z0-9])$" />
+                  <div class="error" data-error-for="clusterName"></div>
+                </div>
+                <div class="field">
+                  <label for="namespace">所属环境</label>
+                  <input id="namespace" name="namespace" value="audit-prod" required />
+                  <div class="error" data-error-for="namespace"></div>
+                </div>
+                <div class="field">
+                  <label for="version">ClickHouse 版本</label>
+                  <input id="version" name="version" value="26.3.9.8" readonly />
+                  <span class="hint">默认版本，可由系统发布策略控制。</span>
+                </div>
+              </div>
+
+              <div class="grid four">
+                <div class="field">
+                  <label for="replicas">ClickHouse 副本数</label>
+                  <select id="replicas" name="replicas">
+                    <option value="2" selected>2</option>
+                    <option value="3">3</option>
+                  </select>
+                  <span class="hint">只支持 2 或 3。</span>
+                </div>
+                <div class="field">
+                  <label for="keeper">Keeper 副本数</label>
+                  <input id="keeper" value="3" readonly />
+                  <span class="hint">固定为 3，只读展示。</span>
+                </div>
+                <div class="field">
+                  <label for="cpu">ClickHouse CPU</label>
+                  <input id="cpu" name="cpu" value="4" required />
+                  <div class="error" data-error-for="cpu"></div>
+                </div>
+                <div class="field">
+                  <label for="memory">内存</label>
+                  <input id="memory" name="memory" value="16Gi" required />
+                  <div class="error" data-error-for="memory"></div>
+                </div>
+              </div>
+
+              <div class="grid three">
+                <div class="field">
+                  <label for="disk">数据盘大小</label>
+                  <input id="disk" name="disk" value="500Gi" required />
+                  <div class="error" data-error-for="disk"></div>
+                </div>
+                <div class="field">
+                  <label for="storageClass">StorageClass</label>
+                  <select id="storageClass" name="storageClass">
+                    <option value="">使用默认 StorageClass</option>
+                    <option selected>fast-ssd-retain</option>
+                    <option>gp3-retain</option>
+                    <option>local-path-retain</option>
+                  </select>
+                  <span class="hint">为空时使用默认 StorageClass；无默认则后端校验失败。</span>
+                  <div class="error" data-error-for="storageClass"></div>
+                </div>
+                <div class="field">
+                  <label for="monitoring">监控采集</label>
+                  <select id="monitoring" name="monitoring">
+                    <option value="enabled" selected>启用 Prometheus 采集</option>
+                    <option value="disabled">暂不启用</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="row-between">
+                <span class="badge neutral">前端仅提交请求，资源状态来自系统后台</span>
+                <button class="btn primary" type="submit">创建并查看进度</button>
+              </div>
+            </form>
+
+            <aside class="panel stack">
+              <div class="row-between">
+                <h2 style="font-size: var(--text-xl);">创建阶段</h2>
+                <span class="badge neutral" id="createPhaseBadge">待提交</span>
+              </div>
+              <div class="timeline" id="createTimeline">
+                <div class="step" data-phase="Keeper UnitSet 创建中"><span class="step-dot">1</span><div><h4>Keeper 创建中</h4><p>创建 Keeper UnitSet 与 PVC，replica 固定为 3。</p></div><span class="badge neutral">待执行</span></div>
+                <div class="step" data-phase="Keeper Ready"><span class="step-dot">2</span><div><h4>Keeper 就绪</h4><p>keeper-0 / keeper-1 / keeper-2 均已就绪。</p></div><span class="badge neutral">待执行</span></div>
+                <div class="step" data-phase="ClickHouse UnitSet 创建中"><span class="step-dot">3</span><div><h4>ClickHouse 创建中</h4><p>Keeper 就绪后才提交 ClickHouse UnitSet。</p></div><span class="badge neutral">待执行</span></div>
+                <div class="step" data-phase="ClickHouse Ready"><span class="step-dot">4</span><div><h4>ClickHouse 就绪</h4><p>目标 ClickHouse 副本达到就绪。</p></div><span class="badge neutral">待执行</span></div>
+                <div class="step" data-phase="初始健康诊断"><span class="step-dot">5</span><div><h4>初始健康诊断</h4><p>系统后台执行集群资源、网络连通、读写验证、Keeper 四层检查。</p></div><span class="badge neutral">待执行</span></div>
+              </div>
+            </aside>
+          </div>
+        </section>
+
+        <section class="page" id="page-detail" data-od-id="cluster-detail">
+          <div class="console-head">
+            <div class="console-title">
+              <h1>ch-prod-olap 集群驾驶舱</h1>
+              <p class="lead">所属环境 analytics-prod · 系统后台汇总运行状态、监控指标与诊断证据。</p>
+            </div>
+            <button class="btn ghost" data-page-target="list">返回列表</button>
+          </div>
+
+          <div class="summary-grid">
+            <div class="summary-card primary"><span class="label">集群</span><strong>ch-prod-olap</strong><span class="hint">生产 OLAP 查询集群</span></div>
+            <div class="summary-card"><span class="label">所属环境</span><strong class="mono">analytics-prod</strong></div>
+            <div class="summary-card"><span class="label">ClickHouse 副本</span><strong class="mono" id="detailReplica">2</strong><span class="hint">允许 2 或 3</span></div>
+            <div class="summary-card"><span class="label">Keeper 副本</span><strong class="mono">3</strong><span class="hint">固定只读</span></div>
+            <div class="summary-card"><span class="label">就绪状态</span><strong>已就绪</strong><span class="badge warn">需关注</span></div>
+            <div class="summary-card"><span class="label">监控</span><strong>部分可用</strong><span class="badge warn">部分指标缺失</span></div>
+            <div class="summary-card"><span class="label">最近任务</span><strong>进行中</strong><span class="hint">健康诊断</span></div>
+            <div class="summary-card"><span class="label">版本</span><strong class="mono">26.3.9.8</strong></div>
+          </div>
+
+          <div class="panel grid">
+            <div class="tabs" role="tablist" aria-label="集群详情">
+              <button class="tab active" data-tab="overview">概览</button>
+              <button class="tab" data-tab="pods">Unit / Pod</button>
+              <button class="tab" data-tab="diagnostics">健康诊断</button>
+              <button class="tab" data-tab="metrics">监控指标</button>
+              <button class="tab" data-tab="operations">运维操作</button>
+              <button class="tab" data-tab="events">集群事件</button>
+              <button class="tab" data-tab="credentials">凭据</button>
+            </div>
+
+            <div class="tab-panel active" id="tab-overview">
+              <div class="grid two">
+                <div class="panel-tight unit-section">
+                  <div class="row-between"><h3>ClickHouse UnitSet</h3><span class="badge warn">2 / 2 就绪</span></div>
+                  <div class="grid three">
+                    <div><span class="label">名称</span><div class="value">ch-prod-olap-clickhouse</div></div>
+                    <div><span class="label">版本</span><div class="value">26.3.9.8</div></div>
+                    <div><span class="label">StorageClass</span><div class="value">fast-ssd-retain</div></div>
+                    <div><span class="label">CPU / Unit</span><div class="value">4 cores</div></div>
+                    <div><span class="label">内存 / Unit</span><div class="value">16Gi</div></div>
+                    <div><span class="label">数据盘 / Unit</span><div class="value">500Gi</div></div>
+                  </div>
+                </div>
+                <div class="panel-tight unit-section">
+                  <div class="row-between"><h3>Keeper UnitSet</h3><span class="badge pass">3 / 3 就绪</span></div>
+                  <div class="grid three">
+                    <div><span class="label">名称</span><div class="value">ch-prod-olap-keeper</div></div>
+                    <div><span class="label">副本数</span><div class="value">3 固定</div></div>
+                    <div><span class="label">角色</span><div class="value">协调服务</div></div>
+                    <div><span class="label">Quorum</span><div class="value">ok</div></div>
+                    <div><span class="label">会话</span><div class="value">稳定</div></div>
+                    <div><span class="label">最近同步</span><div class="value">10:42:18</div></div>
+                  </div>
+                </div>
+              </div>
+              <div class="grid two">
+                <div class="panel-tight unit-section">
+                  <div class="row-between"><h3>ClickHouse Units / Pods</h3><span class="badge warn">1 个内存需关注</span></div>
+                  <div class="table-wrap">
+                    <table aria-label="ClickHouse Units overview">
+                      <thead><tr><th>Unit</th><th>Pod</th><th>就绪</th><th>CPU</th><th>内存</th><th>重启</th><th>节点</th></tr></thead>
+                      <tbody>
+                        <tr><td class="mono">clickhouse-0</td><td class="mono">clickhouse-0</td><td><span class="badge pass">已就绪</span></td><td class="mono">420m</td><td class="mono">3.1Gi</td><td class="mono">0</td><td class="mono">worker-a-07</td></tr>
+                        <tr><td class="mono">clickhouse-1</td><td class="mono">clickhouse-1</td><td><span class="badge warn">已就绪 · 内存高</span></td><td class="mono">510m</td><td class="mono">13.8Gi</td><td class="mono">1</td><td class="mono">worker-a-09</td></tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+                <div class="panel-tight unit-section">
+                  <div class="row-between"><h3>Keeper Units / Pods</h3><span class="badge pass">Quorum 正常</span></div>
+                  <div class="table-wrap">
+                    <table aria-label="Keeper Units overview">
+                      <thead><tr><th>Unit</th><th>Pod</th><th>就绪</th><th>CPU</th><th>内存</th><th>重启</th><th>节点</th></tr></thead>
+                      <tbody>
+                        <tr><td class="mono">keeper-0</td><td class="mono">keeper-0</td><td><span class="badge pass">已就绪</span></td><td class="mono">90m</td><td class="mono">680Mi</td><td class="mono">0</td><td class="mono">worker-k-01</td></tr>
+                        <tr><td class="mono">keeper-1</td><td class="mono">keeper-1</td><td><span class="badge pass">已就绪</span></td><td class="mono">86m</td><td class="mono">640Mi</td><td class="mono">0</td><td class="mono">worker-k-02</td></tr>
+                        <tr><td class="mono">keeper-2</td><td class="mono">keeper-2</td><td><span class="badge pass">已就绪</span></td><td class="mono">92m</td><td class="mono">701Mi</td><td class="mono">0</td><td class="mono">worker-k-03</td></tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="tab-panel" id="tab-pods">
+              <div class="unit-section">
+                <div class="row-between"><h2 style="font-size: var(--text-lg);">ClickHouse UnitSet</h2><span class="badge warn">期望 2 · 就绪 2</span></div>
+                <div class="table-wrap">
+                  <table aria-label="ClickHouse UnitSet Pods">
+                    <thead><tr><th>Unit</th><th>Pod</th><th>阶段</th><th>就绪</th><th>CPU</th><th>内存</th><th>重启</th><th>节点</th><th>系统证据</th></tr></thead>
+                    <tbody>
+                      <tr><td class="mono">clickhouse-0</td><td class="mono">clickhouse-0</td><td>运行中</td><td><span class="badge pass">已就绪</span></td><td class="mono">420m</td><td class="mono">3.1Gi</td><td class="mono">0</td><td class="mono">worker-a-07</td><td>Pod 就绪 + SQL ping 正常</td></tr>
+                      <tr><td class="mono">clickhouse-1</td><td class="mono">clickhouse-1</td><td>运行中</td><td><span class="badge warn">已就绪 · 内存高</span></td><td class="mono">510m</td><td class="mono">13.8Gi</td><td class="mono">1</td><td class="mono">worker-a-09</td><td>Prometheus 内存采样缺失</td></tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+              <div class="unit-section">
+                <div class="row-between"><h2 style="font-size: var(--text-lg);">Keeper UnitSet</h2><span class="badge pass">固定 3 · 就绪 3</span></div>
+                <div class="table-wrap">
+                  <table aria-label="Keeper UnitSet Pods">
+                    <thead><tr><th>Unit</th><th>Pod</th><th>阶段</th><th>就绪</th><th>CPU</th><th>内存</th><th>重启</th><th>节点</th><th>系统证据</th></tr></thead>
+                    <tbody>
+                      <tr><td class="mono">keeper-0</td><td class="mono">keeper-0</td><td>运行中</td><td><span class="badge pass">已就绪</span></td><td class="mono">90m</td><td class="mono">680Mi</td><td class="mono">0</td><td class="mono">worker-k-01</td><td>quorum participant</td></tr>
+                      <tr><td class="mono">keeper-1</td><td class="mono">keeper-1</td><td>运行中</td><td><span class="badge pass">已就绪</span></td><td class="mono">86m</td><td class="mono">640Mi</td><td class="mono">0</td><td class="mono">worker-k-02</td><td>quorum participant</td></tr>
+                      <tr><td class="mono">keeper-2</td><td class="mono">keeper-2</td><td>运行中</td><td><span class="badge pass">已就绪</span></td><td class="mono">92m</td><td class="mono">701Mi</td><td class="mono">0</td><td class="mono">worker-k-03</td><td>quorum participant</td></tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+              <div class="panel-tight unit-section">
+                <div class="row-between">
+                  <h2 style="font-size: var(--text-lg);">Service 访问地址</h2>
+                  <span class="badge neutral">只读快照</span>
+                </div>
+                <div class="table-wrap">
+                  <table class="service-table" aria-label="Service 访问地址">
+                    <thead>
+                      <tr>
+                        <th>Service 名称</th>
+                        <th>类型</th>
+                        <th>TCP 端口</th>
+                        <th>HTTP 端口</th>
+                        <th>interserver 端口</th>
+                        <th>Keeper 端口</th>
+                        <th>集群内访问地址</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr>
+                        <td class="mono">ch-prod-olap-clickhouse</td>
+                        <td><span class="badge neutral">Headless</span></td>
+                        <td class="mono">9000</td>
+                        <td class="mono">8123</td>
+                        <td class="mono">9009</td>
+                        <td class="mono">—</td>
+                        <td class="mono">ch-prod-olap-clickhouse.analytics-prod.svc</td>
+                      </tr>
+                      <tr>
+                        <td class="mono">ch-prod-olap-keeper</td>
+                        <td><span class="badge neutral">ClusterIP</span></td>
+                        <td class="mono">—</td>
+                        <td class="mono">—</td>
+                        <td class="mono">—</td>
+                        <td class="mono">2181 / 9181</td>
+                        <td class="mono">ch-prod-olap-keeper.analytics-prod.svc</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+                <p class="snapshot-note">地址由系统后台从 Kubernetes Service 归一化，前端不直连 Kubernetes。</p>
+              </div>
+              <div class="panel-tight unit-section">
+                <div class="row-between">
+                  <h2 style="font-size: var(--text-lg);">PVC 信息</h2>
+                  <span class="badge neutral">运行态快照</span>
+                </div>
+                <div class="table-wrap">
+                  <table class="pvc-table" aria-label="PVC 信息">
+                    <thead>
+                      <tr>
+                        <th>PVC 名称</th>
+                        <th>所属 Unit</th>
+                        <th>容量</th>
+                        <th>StorageClass</th>
+                        <th>绑定状态</th>
+                        <th>所属组件</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr>
+                        <td class="mono">data-clickhouse-0</td>
+                        <td class="mono">clickhouse-0</td>
+                        <td class="mono">500Gi</td>
+                        <td class="mono">fast-ssd-retain</td>
+                        <td><span class="badge pass">已绑定</span></td>
+                        <td>clickhouse</td>
+                      </tr>
+                      <tr>
+                        <td class="mono">data-clickhouse-1</td>
+                        <td class="mono">clickhouse-1</td>
+                        <td class="mono">500Gi</td>
+                        <td class="mono">fast-ssd-retain</td>
+                        <td><span class="badge pass">已绑定</span></td>
+                        <td>clickhouse</td>
+                      </tr>
+                      <tr>
+                        <td class="mono">data-keeper-0</td>
+                        <td class="mono">keeper-0</td>
+                        <td class="mono">20Gi</td>
+                        <td class="mono">standard-retain</td>
+                        <td><span class="badge pass">已绑定</span></td>
+                        <td>keeper</td>
+                      </tr>
+                      <tr>
+                        <td class="mono">data-keeper-1</td>
+                        <td class="mono">keeper-1</td>
+                        <td class="mono">20Gi</td>
+                        <td class="mono">standard-retain</td>
+                        <td><span class="badge pass">已绑定</span></td>
+                        <td>keeper</td>
+                      </tr>
+                      <tr>
+                        <td class="mono">data-keeper-2</td>
+                        <td class="mono">keeper-2</td>
+                        <td class="mono">20Gi</td>
+                        <td class="mono">standard-retain</td>
+                        <td><span class="badge pass">已绑定</span></td>
+                        <td>keeper</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+                <p class="snapshot-note">PVC 信息为系统后台聚合的运行态快照，仅用于查看存储绑定与保留策略，不提供页面内操作。</p>
+              </div>
+            </div>
+
+            <div class="tab-panel" id="tab-diagnostics">
+              <div class="row-between">
+                <div><h2 style="font-size: var(--text-lg);">健康诊断报告</h2><p class="hint">诊断由系统后台执行，页面展示结论、原因和证据摘要。</p></div>
+                <button class="btn primary" id="runDiagnostics">发起健康诊断</button>
+              </div>
+              <div class="panel-tight row-between">
+                <div><span class="label">总体结论</span><div class="value" id="diagnosticOverall">WARN · report chdiag-20260527-1043</div></div>
+                <span class="badge run">任务结果</span>
+              </div>
+              <div class="grid" id="diagnosticCards">
+                <div class="report-card">
+                  <div class="report-title">
+                    <div class="row-between"><strong>集群资源</strong><span class="badge pass">PASS</span></div>
+                    <span class="hint">资源状态正常</span>
+                  </div>
+                  <div><span class="label">结论与原因</span><p class="hint">无失败；ClickHouse 与 Keeper Unit 均达到就绪，最近一次 reconcile 成功。</p></div>
+                  <div class="evidence">证据：clickhouse-0/1 Ready；keeper-0/1/2 Ready；最近 Event 无新的 FailedScheduling。</div>
+                </div>
+                <div class="report-card">
+                  <div class="report-title">
+                    <div class="row-between"><strong>网络连通</strong><span class="badge pass">PASS</span></div>
+                    <span class="hint">服务可达</span>
+                  </div>
+                  <div><span class="label">结论与原因</span><p class="hint">无失败；Headless Service endpoint 完整，Pod 间探测延迟在阈值内。</p></div>
+                  <div class="evidence">证据：2 个 ClickHouse endpoint，3 个 Keeper endpoint；后台探测 p95 12ms。</div>
+                </div>
+                <div class="report-card" id="sqlDiagnosticCard">
+                  <div class="report-title">
+                    <div class="row-between"><strong>读写验证</strong><span class="badge warn">WARN</span></div>
+                    <span class="hint">清理耗时偏高</span>
+                  </div>
+                  <div>
+                    <span class="label">结论与原因</span>
+                    <p class="hint">WARN 原因：SQL 写读验证通过，清理临时验证表耗时偏高；清理失败会记录到任务/诊断结果，但不影响任务成功结论。</p>
+                    <div class="checklist-mini" aria-label="SQL 写读验证子项">
+                      <div class="check-row"><strong>连通性检查</strong><p>系统后台执行 SELECT 1。</p><span class="badge pass">PASS</span></div>
+                      <div class="check-row"><strong>创建临时验证表</strong><p>专用验证库，表名使用 taskId 前缀。</p><span class="badge pass">PASS</span></div>
+                      <div class="check-row"><strong>写入验证数据</strong><p>写入后端生成的临时验证数据。</p><span class="badge pass">PASS</span></div>
+                      <div class="check-row"><strong>查询验证数据</strong><p>从 ClickHouse 查询临时验证数据。</p><span class="badge pass">PASS</span></div>
+                      <div class="check-row"><strong>清理临时验证表</strong><p>清理状态写入诊断证据。</p><span class="badge warn">WARN</span></div>
+                    </div>
+                  </div>
+                  <div class="evidence">证据：validation_ops.tmp_taskId_chdiag_1043；SELECT 1 成功；写入/查询 PASS；清理临时验证表延迟 12s，未影响诊断成功结论。</div>
+                </div>
+                <div class="report-card">
+                  <div class="report-title">
+                    <div class="row-between"><strong>协调组件</strong><span class="badge pass">PASS</span></div>
+                    <span class="hint">Quorum 正常</span>
+                  </div>
+                  <div><span class="label">结论与原因</span><p class="hint">无失败；3 个 Keeper replica 形成 quorum，session expired 未增长。</p></div>
+                  <div class="evidence">证据：keeper-0/1/2 均为 participant；zxid 单调递增。</div>
+                </div>
+              </div>
+            </div>
+
+            <div class="tab-panel" id="tab-metrics">
+              <div class="row-between">
+                <div><h2 style="font-size: var(--text-lg);">基础监控指标</h2><p class="hint">每项指标标注来源；Pod CPU / Pod Memory 无 ClickHouse 系统表兜底。</p></div>
+                <span class="badge neutral">系统快照 10:43:18</span>
+              </div>
+              <div class="collection-status" aria-label="监控采集状态">
+                <div class="collection-status-head">
+                  <div>
+                    <span class="label">采集配置</span>
+                    <h3>监控采集状态</h3>
+                  </div>
+                  <span class="badge neutral">系统后台聚合</span>
+                </div>
+                <div class="collection-chips">
+                  <span class="badge pass">采集已启用</span>
+                  <span class="badge pass">PodMonitor 已创建</span>
+                  <span class="badge warn">Prometheus 部分可用</span>
+                </div>
+                <p class="hint">创建集群时已启用 Prometheus 采集；PodMonitor 由系统后台根据环境能力创建。Prometheus 可用，部分指标缺失。</p>
+                <p class="collection-note">若目标环境未安装 Prometheus Operator，系统会跳过 PodMonitor 创建；ClickHouse 业务指标可降级到系统表，Pod CPU / Pod Memory 显示采集失败。</p>
+              </div>
+              <div class="grid three">
+                <div class="metric compact"><div class="source-row"><span class="label">Pod CPU</span><span class="badge pass">Prometheus</span></div><strong class="mono">420m / 510m</strong><div class="spark" aria-hidden="true"><i style="--h:34%"></i><i style="--h:42%"></i><i style="--h:38%"></i><i style="--h:45%"></i><i style="--h:49%"></i><i style="--h:41%"></i><i style="--h:52%"></i><i style="--h:48%"></i><i style="--h:55%"></i><i style="--h:50%"></i><i style="--h:47%"></i><i style="--h:51%"></i></div><p class="hint">无系统表兜底；Prometheus 不可用时显示采集失败。</p></div>
+                <div class="metric compact"><div class="source-row"><span class="label">Pod Memory</span><span class="badge fail">采集失败</span></div><strong>采样缺失</strong><div class="spark" aria-hidden="true"><i style="--h:22%"></i><i style="--h:24%"></i><i style="--h:26%"></i><i style="--h:0%"></i><i style="--h:0%"></i><i style="--h:0%"></i><i style="--h:0%"></i><i style="--h:0%"></i><i style="--h:0%"></i><i style="--h:0%"></i><i style="--h:0%"></i><i style="--h:0%"></i></div><p class="hint">Prometheus 缺少内存采样；Pod Memory 无系统表兜底。</p></div>
+                <div class="metric compact"><div class="source-row"><span class="label">查询 QPS</span><span class="badge warn">系统表兜底</span></div><strong class="mono">184.6</strong><div class="spark" aria-hidden="true"><i style="--h:28%"></i><i style="--h:34%"></i><i style="--h:30%"></i><i style="--h:46%"></i><i style="--h:52%"></i><i style="--h:48%"></i><i style="--h:58%"></i><i style="--h:64%"></i><i style="--h:59%"></i><i style="--h:62%"></i><i style="--h:56%"></i><i style="--h:60%"></i></div><p class="hint">Prometheus 不完整，使用 system.events / query_log 聚合。</p></div>
+                <div class="metric compact"><div class="source-row"><span class="label">Active Parts</span><span class="badge warn">系统表兜底</span></div><strong class="mono">1,284</strong><div class="spark" aria-hidden="true"><i style="--h:44%"></i><i style="--h:45%"></i><i style="--h:43%"></i><i style="--h:47%"></i><i style="--h:46%"></i><i style="--h:49%"></i><i style="--h:48%"></i><i style="--h:50%"></i><i style="--h:52%"></i><i style="--h:49%"></i><i style="--h:51%"></i><i style="--h:50%"></i></div><p class="hint">来源：system.parts active 计数。</p></div>
+                <div class="metric compact"><div class="source-row"><span class="label">副本状态</span><span class="badge pass">Prometheus</span></div><strong>健康</strong><div class="spark" aria-hidden="true"><i style="--h:78%"></i><i style="--h:78%"></i><i style="--h:79%"></i><i style="--h:78%"></i><i style="--h:80%"></i><i style="--h:79%"></i><i style="--h:80%"></i><i style="--h:80%"></i><i style="--h:79%"></i><i style="--h:80%"></i><i style="--h:80%"></i><i style="--h:80%"></i></div><p class="hint">replica delay 与 readonly 状态正常。</p></div>
+                <div class="metric compact"><div class="source-row"><span class="label">Mutation / Merge</span><span class="badge warn">系统表兜底</span></div><strong class="mono">2 / 7</strong><div class="spark" aria-hidden="true"><i style="--h:20%"></i><i style="--h:18%"></i><i style="--h:24%"></i><i style="--h:22%"></i><i style="--h:30%"></i><i style="--h:26%"></i><i style="--h:32%"></i><i style="--h:36%"></i><i style="--h:31%"></i><i style="--h:28%"></i><i style="--h:24%"></i><i style="--h:20%"></i></div><p class="hint">来源：system.mutations 与 system.merges。</p></div>
+              </div>
+            </div>
+
+            <div class="tab-panel" id="tab-operations">
+              <div class="grid two">
+                <div class="panel-tight stack">
+                  <div class="row-between"><h2 style="font-size: var(--text-lg);">滚动重启</h2><span class="badge neutral">仅 ClickHouse Unit</span></div>
+                  <p class="hint">不重启 Keeper。步骤内健康验证是轻量验证：Pod Ready + SQL 可用。步骤按当前 ClickHouse Unit 数（2 或 3）动态生成，下方为 2 副本示意。</p>
+                  <div class="timeline">
+                    <div class="step"><span class="step-dot">1</span><div><h4>unit-0 重启</h4><p>重建 clickhouse-0 并等待 Pod Ready。</p></div><span class="badge neutral">待执行</span></div>
+                    <div class="step"><span class="step-dot">2</span><div><h4>unit-0 步骤内健康验证</h4><p>轻量验证：Pod Ready + SQL 可用。</p></div><span class="badge neutral">待执行</span></div>
+                    <div class="step"><span class="step-dot">3</span><div><h4>unit-1 重启</h4><p>重建 clickhouse-1 并等待 Pod Ready。</p></div><span class="badge neutral">待执行</span></div>
+                    <div class="step"><span class="step-dot">4</span><div><h4>unit-1 步骤内健康验证</h4><p>轻量验证：Pod Ready + SQL 可用。</p></div><span class="badge neutral">待执行</span></div>
+                    <div class="step"><span class="step-dot">5</span><div><h4>完整健康诊断</h4><p>任务末尾触发四层诊断报告。</p></div><span class="badge neutral">待执行</span></div>
+                  </div>
+                  <button class="btn primary" id="startRestart">启动滚动重启</button>
+                </div>
+                <div class="panel-tight stack">
+                  <div class="row-between"><h2 style="font-size: var(--text-lg);">2→3 副本扩容</h2><span class="badge warn">单向变更</span></div>
+                  <p class="hint">当前 ClickHouse replica 为 2，可提交到 replica=3；已为 3 时按钮置灰。</p>
+                  <div class="timeline">
+                    <div class="step"><span class="step-dot">1</span><div><h4>前置健康诊断</h4><p>确认当前集群适合扩容。</p></div><span class="badge neutral">待执行</span></div>
+                    <div class="step"><span class="step-dot">2</span><div><h4>提交 UnitSet replica=3</h4><p>系统后台提交 Operator 规格变更。</p></div><span class="badge neutral">待执行</span></div>
+                    <div class="step"><span class="step-dot">3</span><div><h4>新 Unit 就绪</h4><p>等待新增 Unit 与 PVC 就绪。</p></div><span class="badge neutral">待执行</span></div>
+                    <div class="step"><span class="step-dot">4</span><div><h4>ClickHouse 拓扑识别</h4><p>系统后台确认新 replica 进入拓扑。</p></div><span class="badge neutral">待执行</span></div>
+                    <div class="step"><span class="step-dot">5</span><div><h4>临时验证数据查询</h4><p>执行系统后台预置的临时验证数据查询。</p></div><span class="badge neutral">待执行</span></div>
+                    <div class="step"><span class="step-dot">6</span><div><h4>扩容后健康诊断</h4><p>再次覆盖四层检查。</p></div><span class="badge neutral">待执行</span></div>
+                  </div>
+                  <div class="acceptance-grid" aria-label="扩容验收证据">
+                    <div class="acceptance-item"><strong>启动前置条件</strong><p>先执行健康诊断；存在 FAIL 时拒绝扩容。</p><span class="badge pass">PASS</span></div>
+                    <div class="acceptance-item"><strong>目标副本数</strong><p>提交后平台记录与集群规格期望值均为 3。</p><span class="badge pass">3</span></div>
+                    <div class="acceptance-item"><strong>集群状态</strong><p>3 / 3 ClickHouse Unit / Pod 已就绪。</p><span class="badge pass">3 / 3</span></div>
+                    <div class="acceptance-item"><strong>system.clusters</strong><p>3 replicas visible；原 Unit 未识别新副本时提示配置同步或由系统自动触发。</p><span class="badge pass">可见</span></div>
+                    <div class="acceptance-item"><strong>system.replicas</strong><p>active_replicas = 3，total_replicas = 3，is_readonly = false，queue_size 在阈值内。</p><span class="badge pass">正常</span></div>
+                    <div class="acceptance-item"><strong>临时验证数据</strong><p>临时验证数据可在新增副本上查询到。</p><span class="badge pass">可读</span></div>
+                  </div>
+                  <p class="failure-note">扩容失败时：保留当前资源状态，不自动回滚到 2；失败原因写入任务进度。</p>
+                  <button class="btn primary" id="startScale">扩容到 3 副本</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="tab-panel" id="tab-events">
+              <div class="table-wrap">
+                <table aria-label="集群事件">
+                  <thead><tr><th>时间</th><th>对象</th><th>类型</th><th>原因</th><th>系统摘要</th></tr></thead>
+                  <tbody>
+                    <tr><td class="mono">10:42:51</td><td class="mono">clickhouse-1</td><td><span class="badge warn">告警</span></td><td>Unhealthy</td><td>Readiness probe 延迟，系统后台已归一化事件摘要。</td></tr>
+                    <tr><td class="mono">10:39:08</td><td class="mono">keeper-2</td><td><span class="badge pass">正常</span></td><td>Ready</td><td>Keeper replica 已加入 quorum。</td></tr>
+                    <tr><td class="mono">10:31:44</td><td class="mono">ch-prod-olap-clickhouse</td><td><span class="badge pass">正常</span></td><td>ReconcileSuccess</td><td>UPMIO Operator reconcile 完成。</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="tab-panel" id="tab-credentials">
+              <div class="panel-tight stack">
+                <div class="row-between">
+                  <div><h2 style="font-size: var(--text-lg);">初始管理账号</h2><p class="hint">轻量展示，避免凭据区压过运维主流程。</p></div>
+                  <span class="badge warn">默认掩码</span>
+                </div>
+                <div class="grid four">
+                  <div><span class="label">凭据来源</span><div class="value">analytics-prod/ch-prod-olap-admin</div></div>
+                  <div><span class="label">管理账号</span><div class="value">default_operator</div></div>
+                  <div><span class="label">密码</span><div class="value">••••••••••••</div></div>
+                  <div><span class="label">来源说明</span><div class="value">Kubernetes Secret</div></div>
+                </div>
+                <p class="hint">密码默认掩码；仅支持临时查看、复制、重置。重置经 SQL 更新 ClickHouse 账号后再更新 Secret 摘要。</p>
+                <div class="row">
+                  <button class="btn primary" id="openSecret">查看 / 复制</button>
+                  <button class="btn ghost" id="resetSecret">重置密码</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="page" id="page-operations" data-od-id="operations-center">
+          <div class="console-head">
+            <div class="console-title">
+              <h1>任务中心</h1>
+              <p class="lead">所有长耗时动作统一记录为操作任务；详情可在右侧任务进度中查看执行步骤。</p>
+            </div>
+            <button class="btn primary" id="openTaskDrawerFromPage">打开任务进度</button>
+          </div>
+
+          <div class="grid main-aside">
+            <div class="panel grid">
+              <div class="row-between">
+                <div>
+                  <span class="label">任务记录</span>
+                  <h2 style="font-size: var(--text-lg);">跨集群任务记录</h2>
+                </div>
+                <span class="badge warn">同一集群只允许一个进行中任务</span>
+              </div>
+              <div class="table-wrap">
+                <table aria-label="操作任务记录">
+                  <thead>
+                    <tr>
+                      <th>任务 ID</th>
+                      <th>类型</th>
+                      <th>集群</th>
+                      <th>状态</th>
+                      <th>当前步骤</th>
+                      <th>开始时间</th>
+                      <th>结束时间</th>
+                      <th>失败原因</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td class="mono">opt-20260527-104102</td>
+                      <td>健康诊断</td>
+                      <td class="mono">analytics-prod/ch-prod-olap</td>
+                      <td><span class="badge run">进行中</span></td>
+                      <td>协调组件检查</td>
+                      <td class="mono">10:41:02</td>
+                      <td class="mono">—</td>
+                      <td>—</td>
+                    </tr>
+                    <tr>
+                      <td class="mono">opt-20260526-221801</td>
+                      <td>滚动重启</td>
+                      <td class="mono">payments-prod/ch-payment-rt</td>
+                      <td><span class="badge pass">完成</span></td>
+                      <td>完整健康诊断</td>
+                      <td class="mono">2026-05-26 22:18</td>
+                      <td class="mono">2026-05-26 22:31</td>
+                      <td>—</td>
+                    </tr>
+                    <tr>
+                      <td class="mono">opt-20260524-183611</td>
+                      <td>删除集群</td>
+                      <td class="mono">staging-obsolete/ch-old-audit</td>
+                      <td><span class="badge fail">失败</span></td>
+                      <td>检查残留资源</td>
+                      <td class="mono">2026-05-24 18:36</td>
+                      <td class="mono">2026-05-24 18:44</td>
+                      <td>残留 Keeper Service 与 PVC；API server 返回 conflict，重复发起会按当前资源状态继续清理。</td>
+                    </tr>
+                    <tr>
+                      <td class="mono">opt-20260525-160822</td>
+                      <td>重置凭据</td>
+                      <td class="mono">analytics-prod/ch-prod-olap</td>
+                      <td><span class="badge pass">完成</span></td>
+                      <td>记录审计事件</td>
+                      <td class="mono">2026-05-25 16:08</td>
+                      <td class="mono">2026-05-25 16:09</td>
+                      <td>—</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <aside class="panel stack">
+              <div>
+                <span class="label">执行规则</span>
+                <h2 style="font-size: var(--text-lg);">任务执行规则</h2>
+              </div>
+              <div class="step running"><span class="step-dot">1</span><div><h4>提交任务</h4><p>前端只提交操作请求，系统后台创建操作任务。</p></div><span class="badge run">进行中</span></div>
+              <div class="step"><span class="step-dot">2</span><div><h4>步骤推进</h4><p>任务状态、当前步骤、开始/结束时间由系统后台聚合返回。</p></div><span class="badge neutral">已跟踪</span></div>
+              <div class="step"><span class="step-dot">3</span><div><h4>失败记录</h4><p>失败原因写入任务，不提供取消按钮。</p></div><span class="badge neutral">只读记录</span></div>
+              <button class="btn" data-page-target="detail" data-tab-target="operations">查看当前集群运维操作</button>
+            </aside>
+          </div>
+        </section>
+
+        <section class="page" id="page-reference" data-od-id="information-sources">
+          <div class="console-head">
+            <div class="console-title">
+              <h1>信息来源</h1>
+              <p class="lead">说明控制台展示哪些信息、来自哪里，以及为什么前端不会直接访问底层系统。</p>
+            </div>
+            <button class="btn ghost" data-page-target="list">返回集群列表</button>
+          </div>
+
+          <div class="grid two">
+            <div class="panel stack">
+              <div>
+                <span class="label">信息来源</span>
+                <h2 style="font-size: var(--text-lg);">平台信息来源</h2>
+              </div>
+              <div class="info-card">
+                <div class="info-card-head"><h3>平台记录</h3><span class="badge pass">管理记录</span></div>
+                <p class="hint">集群规格、操作任务、任务历史、诊断报告索引的信息来源。</p>
+                <div class="evidence">技术标识：DB。前端读取系统后台 API 返回的平台快照。</div>
+              </div>
+              <div class="info-card">
+                <div class="info-card-head"><h3>集群状态</h3><span class="badge warn">运行状态</span></div>
+                <p class="hint">UnitSet、Unit/Pod、事件、Ready 状态的信息来源。</p>
+                <div class="evidence">技术标识：K8s / Kubernetes。由系统后台观察并归一化；浏览器不直接访问 Kubernetes。</div>
+              </div>
+              <div class="info-card">
+                <div class="info-card-head"><h3>凭据来源</h3><span class="badge warn">默认掩码</span></div>
+                <p class="hint">初始管理账号密码只来自 Kubernetes Secret。</p>
+                <div class="evidence">技术标识：Secret。密码仅支持临时查看、复制、重置；不长期明文展示。</div>
+              </div>
+            </div>
+
+            <div class="panel stack">
+              <div>
+                <span class="label">指标来源</span>
+                <h2 style="font-size: var(--text-lg);">指标与前端边界</h2>
+              </div>
+              <div class="grid two">
+                <div class="metric dense"><span class="label">Prometheus</span><strong>Pod CPU / Memory</strong><p class="hint">Pod CPU / Pod Memory 无 ClickHouse 系统表兜底；Prometheus 不可用时显示采集失败。</p></div>
+                <div class="metric dense"><span class="label">系统表兜底</span><strong>QPS / Parts / Merge</strong><p class="hint">查询 QPS、Active Parts、Mutation / Merge 可由 ClickHouse 系统表兜底。</p></div>
+              </div>
+              <div class="task-guard">前端不直接访问 Kubernetes / Prometheus / ClickHouse；页面展示的是系统后台聚合后的状态、指标和证据摘要。</div>
+              <div class="table-wrap">
+                <table aria-label="信息来源矩阵">
+                  <thead><tr><th>数据</th><th>来源</th><th>前端展示方式</th></tr></thead>
+                  <tbody>
+                    <tr><td>集群规格</td><td>平台记录</td><td>列表、详情摘要、创建回显</td></tr>
+                    <tr><td>Pod / Event</td><td>Kubernetes</td><td>系统后台归一化后的运行状态摘要</td></tr>
+                    <tr><td>监控指标</td><td>Prometheus / ClickHouse 系统表</td><td>带来源标签的基础指标卡</td></tr>
+                    <tr><td>密码</td><td>Kubernetes Secret</td><td>掩码展示，临时查看与复制</td></tr>
+                    <tr><td>长耗时操作</td><td>操作任务</td><td>任务中心与任务进度抽屉</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <div class="drawer-backdrop" id="drawerBackdrop"></div>
+  <aside class="drawer" id="taskDrawer" aria-label="任务进度抽屉">
+    <div class="row-between">
+      <div><p class="eyebrow">执行进度</p><h2 style="font-size: var(--text-lg);">任务进度</h2></div>
+      <button class="btn ghost" id="closeTaskDrawer">关闭</button>
+    </div>
+    <div class="drawer-body">
+      <div class="panel-tight stack">
+        <div class="row-between"><strong id="drawerTaskTitle">最近任务</strong><span class="badge run" id="drawerTaskState">进行中</span></div>
+        <div class="task-guard" id="taskGuard">同一集群只允许一个活跃任务；任务运行中，其他长耗时操作暂不可提交。</div>
+        <div class="task-meta">
+          <div><span class="label">类型</span><div class="value" id="drawerTaskType">健康诊断</div></div>
+          <div><span class="label">集群</span><div class="value" id="drawerTaskCluster">analytics-prod/ch-prod-olap</div></div>
+          <div><span class="label">开始</span><div class="value" id="drawerTaskStart">10:41:02</div></div>
+          <div><span class="label">结束</span><div class="value" id="drawerTaskEnd">—</div></div>
+        </div>
+        <div><span class="label">当前步骤</span><div class="value" id="drawerCurrentStep">协调组件检查</div></div>
+        <div class="timeline" id="drawerSteps"></div>
+        <p class="hint" id="drawerFailure">失败原因：—</p>
+      </div>
+      <div class="panel-tight stack">
+        <h3 style="font-size: var(--text-lg);">任务历史</h3>
+        <div class="step done"><span class="step-dot">✓</span><div><h4>ch-payment-rt 滚动重启</h4><p>2026-05-26 22:18 完成，所有 Unit 健康验证通过。</p></div><span class="badge pass">完成</span></div>
+        <div class="step fail"><span class="step-dot">!</span><div><h4>ch-old-audit 删除清理</h4><p>检查残留资源失败：Keeper Service 与 PVC 未清理，原因已写入删除任务。</p></div><span class="badge fail">失败</span></div>
+        <div class="step done"><span class="step-dot">✓</span><div><h4>ch-prod-olap 凭据重置</h4><p>2026-05-25 16:08 完成，Secret 摘要已刷新。</p></div><span class="badge pass">完成</span></div>
+      </div>
+    </div>
+  </aside>
+
+  <div class="modal-backdrop" id="secretModal" aria-label="凭据弹窗">
+    <div class="modal-card">
+      <div class="row-between">
+        <div><p class="eyebrow">凭据来源</p><h2 style="font-size: var(--text-xl);">初始管理账号</h2></div>
+        <button class="btn ghost" id="closeSecret">关闭</button>
+      </div>
+      <div class="grid two">
+        <div><span class="label">所属环境</span><div class="value">analytics-prod</div></div>
+        <div><span class="label">Secret 名称</span><div class="value">ch-prod-olap-admin</div></div>
+        <div><span class="label">管理账号</span><div class="value">default_operator</div></div>
+        <div><span class="label">查看策略</span><div class="value">临时查看</div></div>
+      </div>
+      <div class="secret-value">
+        <span class="mono" id="secretPassword">••••••••••••</span>
+        <span class="badge warn" id="secretTimer">默认掩码</span>
+      </div>
+      <p class="hint">密码来自 Kubernetes Secret。查看后会自动恢复为掩码，不在界面长期明文停留。</p>
+      <div class="row">
+        <button class="btn primary" id="revealSecret">临时查看</button>
+        <button class="btn" id="copySecret">复制</button>
+        <button class="btn ghost" id="resetSecretFromModal">重置</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-backdrop" id="deleteModal" aria-label="删除集群确认弹窗">
+    <div class="modal-card wide">
+      <div class="row-between">
+        <div><p class="eyebrow">删除确认</p><h2 style="font-size: var(--text-xl);">确认删除 ClickHouse 集群</h2></div>
+        <button class="btn ghost" id="closeDelete">关闭</button>
+      </div>
+      <div class="grid two">
+        <div><span class="label">集群</span><div class="value mono" id="deleteClusterName">—</div></div>
+        <div><span class="label">所属环境</span><div class="value mono" id="deleteNamespace">—</div></div>
+      </div>
+      <div class="risk-list" aria-label="删除风险提示">
+        <div class="risk-item"><strong>资源顺序</strong><p>删除任务先清理 ClickHouse 资源，再清理 Keeper 资源。</p><span class="badge warn">顺序清理</span></div>
+        <div class="risk-item"><strong>PVC 策略</strong><p>PVC 由底座随集群资源一并删除。</p><span class="badge neutral">随集群删除</span></div>
+        <div class="risk-item"><strong>失败处理</strong><p>失败时展示未清理残留资源和失败原因；删除请求允许重复发起，系统按当前资源状态继续清理。</p><span class="badge neutral">可重复发起</span></div>
+      </div>
+      <div class="row">
+        <button class="btn ghost" id="cancelDelete">取消</button>
+        <button class="btn primary" id="confirmDelete">确认删除并创建操作任务</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const pages = document.querySelectorAll(".page");
+    const navButtons = document.querySelectorAll("[data-page-target]");
+    const tabs = document.querySelectorAll(".tab");
+    const panels = document.querySelectorAll(".tab-panel");
+    const rows = document.querySelectorAll("#clusterRows tr");
+    const secretPlain = "CH_OPS_26_3_demo_secret";
+    let revealTimer;
+    let detailReplicas = 2;
+    let activeTask = false;
+    let deleteTarget = { cluster: "", namespace: "" };
+    const defaultStorageClassAvailable = true;
+
+    const taskPresets = {
+      create: {
+        title: "创建集群 ch-audit-lake",
+        type: "创建集群",
+        cluster: "audit-prod/ch-audit-lake",
+        steps: [
+          { label: "Keeper 创建中", body: "创建 Keeper UnitSet 与 PVC，replica 固定为 3。" },
+          { label: "Keeper 就绪", body: "keeper-0 / keeper-1 / keeper-2 均已就绪。" },
+          { label: "ClickHouse 创建中", body: "Keeper 就绪后提交 ClickHouse UnitSet。" },
+          { label: "ClickHouse 就绪", body: "目标 ClickHouse 副本达到就绪。" },
+          { label: "初始健康诊断", body: "系统后台执行四层检查。" }
+        ]
+      },
+      diagnostics: {
+        title: "ch-prod-olap 健康诊断",
+        type: "健康诊断",
+        cluster: "analytics-prod/ch-prod-olap",
+        steps: [
+          { label: "集群资源检查", body: "检查 UnitSet、Pod 就绪与最近事件摘要。" },
+          { label: "网络连通检查", body: "检查 Service endpoint 与 Pod 间探测。" },
+          { label: "读写验证", body: "执行连通性检查、临时验证表创建、写入验证数据、查询验证数据与清理临时验证表。" },
+          { label: "协调组件检查", body: "检查 quorum、session 与 zxid 摘要。" },
+          { label: "汇总结论", body: "生成 PASS / WARN / FAIL 诊断报告。" }
+        ]
+      },
+      restart: {
+        title: "ch-prod-olap 滚动重启",
+        type: "滚动重启",
+        cluster: "analytics-prod/ch-prod-olap",
+        steps: [
+          { label: "unit-0 重启", body: "仅重启 clickhouse-0，不触碰 Keeper。" },
+          { label: "unit-0 步骤内健康验证", body: "轻量验证：Pod 就绪 + SQL 可用。" },
+          { label: "unit-1 重启", body: "仅重启 clickhouse-1，不触碰 Keeper。" },
+          { label: "unit-1 步骤内健康验证", body: "轻量验证：Pod 就绪 + SQL 可用。" },
+          { label: "完整健康诊断", body: "任务末尾触发四层诊断报告。" }
+        ]
+      },
+      scale: {
+        title: "ch-prod-olap 2→3 副本扩容",
+        type: "副本扩容",
+        cluster: "analytics-prod/ch-prod-olap",
+        steps: [
+          { label: "前置健康诊断", body: "确认当前集群适合扩容；存在 FAIL 时拒绝扩容。" },
+          { label: "提交 UnitSet replica=3", body: "平台记录与 ClickHouse UnitSet 期望规格均变为 3。" },
+          { label: "新 Unit 就绪", body: "集群状态验证：3 个 ClickHouse Unit / Pod 已就绪。" },
+          { label: "ClickHouse 拓扑识别", body: "system.clusters 中可见 3 个节点 / replica；原 Unit 未识别时提示配置同步或由系统自动触发。" },
+          { label: "临时验证数据查询", body: "system.replicas 正常：active_replicas = 3，total_replicas = 3，is_readonly = false，queue_size 在阈值内；临时验证数据可在新增副本上查询到。" },
+          { label: "扩容后健康诊断", body: "再次覆盖四层检查；失败时保留当前资源状态，不自动回滚到 2。" }
+        ]
+      },
+      resetSecret: {
+        title: "重置 ch-prod-olap-admin 凭据",
+        type: "重置凭据",
+        cluster: "analytics-prod/ch-prod-olap",
+        steps: [
+          { label: "生成一次性密码", body: "由系统后台生成。" },
+          { label: "经 SQL 更新 ClickHouse 账号", body: "用新密码更新 ClickHouse 管理账号。" },
+          { label: "更新 Secret 摘要", body: "SQL 成功后更新 Secret，前端只展示掩码与摘要。" },
+          { label: "记录审计事件", body: "写入任务历史。" }
+        ]
+      }
+    };
+
+    function buildDeleteTask(cluster, namespace) {
+      return {
+        title: `删除集群 ${cluster}`,
+        type: "删除集群",
+        cluster: `${namespace}/${cluster}`,
+        steps: [
+          { label: "删除 ClickHouse UnitSet", body: "先清理 ClickHouse 资源，避免 Keeper 过早移除导致状态不可验证。" },
+          { label: "等待 ClickHouse Unit / Pod 清理", body: "按当前资源状态继续清理；重复发起删除请求不会创建新的清理策略。" },
+          { label: "删除 Keeper UnitSet", body: "ClickHouse Unit / Pod 清理后，再清理 Keeper 资源。" },
+          { label: "等待 Keeper Unit / Pod 清理", body: "等待 keeper-0 / keeper-1 / keeper-2 终止并归档管理状态。" },
+          { label: "检查残留资源", body: "输出未清理残留资源；失败原因写入操作任务。" },
+          { label: "输出清理结果", body: "PVC 已随集群资源一并删除；输出残留清理结果。" }
+        ]
+      };
+    }
+
+    function nowTime() {
+      return new Date().toLocaleTimeString("zh-CN", { hour12: false });
+    }
+
+    function setPage(page, tab) {
+      pages.forEach((item) => item.classList.toggle("active", item.id === `page-${page}`));
+      const globalPage = ["create", "detail"].includes(page) ? "list" : page;
+      document.querySelectorAll(".nav button").forEach((button) => button.classList.toggle("active", button.dataset.pageTarget === globalPage));
+      if (tab) setTab(tab);
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+
+    function setTab(name) {
+      tabs.forEach((tab) => tab.classList.toggle("active", tab.dataset.tab === name));
+      panels.forEach((panel) => panel.classList.toggle("active", panel.id === `tab-${name}`));
+    }
+
+    function makeStep(step, index, state = "neutral") {
+      const label = typeof step === "string" ? step : step.label;
+      const body = typeof step === "string" ? "" : step.body;
+      const stateText = state === "done" ? "完成" : state === "running" ? "进行中" : state === "fail" ? "失败" : "待执行";
+      const dot = state === "done" ? "✓" : state === "fail" ? "!" : index + 1;
+      const fallback = state === "running" ? "系统后台正在执行该步骤。" : state === "done" ? "步骤完成，结果已写入任务状态。" : "等待前序步骤完成。";
+      return `<div class="step ${state}"><span class="step-dot">${dot}</span><div><h4>${label}</h4><p>${body || fallback}</p></div><span class="badge ${state === "done" ? "pass" : state === "running" ? "run" : state === "fail" ? "fail" : "neutral"}">${stateText}</span></div>`;
+    }
+
+    function openDrawer() {
+      document.body.classList.add("drawer-open");
+    }
+
+    function closeDrawer() {
+      document.body.classList.remove("drawer-open");
+    }
+
+    function startTask(type, onComplete) {
+      const task = typeof type === "string" ? taskPresets[type] : type;
+      const drawerSteps = document.getElementById("drawerSteps");
+      if (activeTask) {
+        document.getElementById("taskGuard").textContent = "同一集群已有活跃任务，新的长耗时操作暂不可提交。请等待当前任务结束。";
+        openDrawer();
+        return false;
+      }
+      activeTask = true;
+      document.getElementById("drawerTaskTitle").textContent = task.title;
+      document.getElementById("drawerTaskState").className = "badge run";
+      document.getElementById("drawerTaskState").textContent = "进行中";
+      document.getElementById("drawerTaskType").textContent = task.type;
+      document.getElementById("drawerTaskCluster").textContent = task.cluster;
+      document.getElementById("drawerTaskStart").textContent = nowTime();
+      document.getElementById("drawerTaskEnd").textContent = "—";
+      document.getElementById("drawerCurrentStep").textContent = task.steps[0].label;
+      document.getElementById("drawerFailure").textContent = "失败原因：—";
+      document.getElementById("taskGuard").textContent = "同一集群只允许一个活跃任务；任务运行中，其他长耗时操作暂不可提交。";
+      openDrawer();
+
+      let cursor = 0;
+      const render = () => {
+        drawerSteps.innerHTML = task.steps.map((step, index) => makeStep(step, index, index < cursor ? "done" : index === cursor ? "running" : "neutral")).join("");
+      };
+      render();
+      const timer = setInterval(() => {
+        cursor += 1;
+        if (cursor >= task.steps.length) {
+          clearInterval(timer);
+          drawerSteps.innerHTML = task.steps.map((step, index) => makeStep(step, index, "done")).join("");
+          document.getElementById("drawerTaskState").className = "badge pass";
+          document.getElementById("drawerTaskState").textContent = "完成";
+          document.getElementById("drawerTaskEnd").textContent = nowTime();
+          document.getElementById("drawerCurrentStep").textContent = "已完成";
+          activeTask = false;
+          if (onComplete) onComplete();
+          return;
+        }
+        document.getElementById("drawerCurrentStep").textContent = task.steps[cursor].label;
+        render();
+      }, 700);
+      return true;
+    }
+
+    function updateCreateTimeline(index) {
+      const phaseSteps = [...document.querySelectorAll("#createTimeline .step")];
+      phaseSteps.forEach((step, position) => {
+        step.classList.remove("done", "running", "fail");
+        const badge = step.querySelector(".badge");
+        if (position < index) {
+          step.classList.add("done");
+          badge.className = "badge pass";
+          badge.textContent = "完成";
+        } else if (position === index) {
+          step.classList.add("running");
+          badge.className = "badge run";
+          badge.textContent = "进行中";
+          document.getElementById("createPhaseBadge").className = "badge run";
+          document.getElementById("createPhaseBadge").textContent = step.dataset.phase;
+        } else {
+          badge.className = "badge neutral";
+          badge.textContent = "待执行";
+        }
+      });
+    }
+
+    navButtons.forEach((button) => {
+      button.addEventListener("click", () => setPage(button.dataset.pageTarget, button.dataset.tabTarget));
+    });
+    tabs.forEach((tab) => tab.addEventListener("click", () => setTab(tab.dataset.tab)));
+    document.querySelectorAll("[data-delete-cluster]").forEach((button) => {
+      button.addEventListener("click", () => openDeleteModal(button.dataset.deleteCluster, button.dataset.deleteNamespace));
+    });
+
+    document.getElementById("clusterSearch").addEventListener("input", filterRows);
+    document.getElementById("statusFilter").addEventListener("change", filterRows);
+    function filterRows() {
+      const query = document.getElementById("clusterSearch").value.trim().toLowerCase();
+      const status = document.getElementById("statusFilter").value;
+      rows.forEach((row) => {
+        const matchesQuery = !query || row.dataset.name.includes(query);
+        const matchesStatus = status === "all" || row.dataset.status === status;
+        row.style.display = matchesQuery && matchesStatus ? "" : "none";
+      });
+    }
+
+    document.getElementById("createForm").addEventListener("submit", (event) => {
+      event.preventDefault();
+      const fields = ["clusterName", "namespace", "cpu", "memory", "disk"];
+      let ok = true;
+      fields.forEach((id) => {
+        const input = document.getElementById(id);
+        const error = document.querySelector(`[data-error-for="${id}"]`);
+        const valid = input.checkValidity() && input.value.trim().length > 0;
+        error.textContent = valid ? "" : "请填写有效值。";
+        ok = ok && valid;
+      });
+      const storageClass = document.getElementById("storageClass");
+      const storageError = document.querySelector('[data-error-for="storageClass"]');
+      const storageValid = storageClass.value || defaultStorageClassAvailable;
+      storageError.textContent = storageValid ? "" : "StorageClass 为空，且当前所属环境没有默认 StorageClass。";
+      ok = ok && storageValid;
+      if (!ok) return;
+      if (!startTask("create")) return;
+      let phase = 0;
+      updateCreateTimeline(phase);
+      const phaseTimer = setInterval(() => {
+        phase += 1;
+        if (phase >= 5) {
+          clearInterval(phaseTimer);
+          updateCreateTimeline(5);
+          document.getElementById("createPhaseBadge").className = "badge pass";
+          document.getElementById("createPhaseBadge").textContent = "已创建";
+          return;
+        }
+        updateCreateTimeline(phase);
+      }, 700);
+    });
+
+    document.getElementById("runDiagnostics").addEventListener("click", () => {
+      startTask("diagnostics", () => {
+        const sqlCard = document.getElementById("sqlDiagnosticCard");
+        sqlCard.querySelector("strong").textContent = "PASS";
+        const badge = sqlCard.querySelector(".badge");
+        badge.className = "badge pass";
+        badge.textContent = "PASS";
+        sqlCard.querySelector(".hint").textContent = "SQL 写读验证通过；临时验证表创建、写入、查询与清理均完成。";
+        sqlCard.querySelector(".evidence").textContent = "证据：validation_ops.tmp_taskId_chdiag_1043；SELECT 1 成功；临时验证表创建 PASS；写入验证数据 PASS；查询验证数据 PASS；清理临时验证表 PASS。";
+        document.getElementById("diagnosticOverall").textContent = "PASS · report chdiag-20260527-1043";
+      });
+    });
+
+    document.getElementById("startRestart").addEventListener("click", () => startTask("restart"));
+    document.getElementById("startScale").addEventListener("click", () => {
+      if (detailReplicas !== 2) return;
+      startTask("scale", () => {
+        detailReplicas = 3;
+        document.getElementById("detailReplica").textContent = "3";
+        document.getElementById("startScale").disabled = true;
+        document.getElementById("startScale").textContent = "已扩容到 3 副本";
+      });
+    });
+
+    document.getElementById("openTaskDrawer").addEventListener("click", openDrawer);
+    document.getElementById("openTaskDrawerFromPage").addEventListener("click", openDrawer);
+    document.getElementById("closeTaskDrawer").addEventListener("click", closeDrawer);
+    document.getElementById("drawerBackdrop").addEventListener("click", closeDrawer);
+
+    function openDeleteModal(cluster, namespace) {
+      deleteTarget = { cluster, namespace };
+      document.getElementById("deleteClusterName").textContent = cluster;
+      document.getElementById("deleteNamespace").textContent = namespace;
+      document.body.classList.add("delete-modal-open");
+    }
+    function closeDeleteModal() {
+      document.body.classList.remove("delete-modal-open");
+    }
+    function confirmDelete() {
+      const task = buildDeleteTask(deleteTarget.cluster, deleteTarget.namespace);
+      closeDeleteModal();
+      startTask(task);
+    }
+
+    function openSecretModal() {
+      document.body.classList.add("secret-modal-open");
+      maskSecret();
+    }
+    function closeSecretModal() {
+      document.body.classList.remove("secret-modal-open");
+      maskSecret();
+    }
+    function maskSecret() {
+      clearTimeout(revealTimer);
+      document.getElementById("secretPassword").textContent = "••••••••••••";
+      document.getElementById("secretTimer").className = "badge warn";
+      document.getElementById("secretTimer").textContent = "默认掩码";
+    }
+    function revealSecret() {
+      document.getElementById("secretPassword").textContent = secretPlain;
+      document.getElementById("secretTimer").className = "badge run";
+      document.getElementById("secretTimer").textContent = "临时可见 · 8s";
+      clearTimeout(revealTimer);
+      revealTimer = setTimeout(maskSecret, 8000);
+    }
+    function copySecret() {
+      if (navigator.clipboard?.writeText) {
+        navigator.clipboard.writeText(secretPlain).catch(() => {});
+      }
+      document.getElementById("secretTimer").className = "badge pass";
+      document.getElementById("secretTimer").textContent = "已复制";
+    }
+
+    document.getElementById("openSecret").addEventListener("click", openSecretModal);
+    document.getElementById("closeSecret").addEventListener("click", closeSecretModal);
+    document.getElementById("secretModal").addEventListener("click", (event) => {
+      if (event.target.id === "secretModal") closeSecretModal();
+    });
+    document.getElementById("closeDelete").addEventListener("click", closeDeleteModal);
+    document.getElementById("cancelDelete").addEventListener("click", closeDeleteModal);
+    document.getElementById("deleteModal").addEventListener("click", (event) => {
+      if (event.target.id === "deleteModal") closeDeleteModal();
+    });
+    document.getElementById("confirmDelete").addEventListener("click", confirmDelete);
+    document.getElementById("revealSecret").addEventListener("click", revealSecret);
+    document.getElementById("copySecret").addEventListener("click", copySecret);
+    document.getElementById("resetSecret").addEventListener("click", () => startTask("resetSecret"));
+    document.getElementById("resetSecretFromModal").addEventListener("click", () => {
+      closeSecretModal();
+      startTask("resetSecret");
+    });
+  </script>
+</body>
+</html>
