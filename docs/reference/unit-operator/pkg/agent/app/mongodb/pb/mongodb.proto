@@ -1,0 +1,31 @@
+syntax = "proto3";
+
+package mongodb;
+option go_package="github.com/upmio/unit-operator/pkg/agent/app/mongodb";
+
+import "pkg/agent/app/common/pb/common.proto";
+
+message BackupRequest {
+  string backup_file = 1;
+  string username = 2;
+  common.ObjectStorage object_storage = 3;
+}
+
+message RestoreRequest {
+  string backup_file = 1;
+  string username = 2;
+  common.ObjectStorage object_storage = 3;
+}
+
+message SetVariableRequest {
+  string key = 1;
+  string value = 2;
+  string username = 3;
+  string type  = 4;   // "bool" | "int" | "string" | "float"
+}
+
+service MongoDBOperation {
+  rpc Backup (BackupRequest) returns (common.Empty);
+  rpc Restore (RestoreRequest ) returns (common.Empty);
+  rpc SetVariable (SetVariableRequest) returns (common.Empty);
+}

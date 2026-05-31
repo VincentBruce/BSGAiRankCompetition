@@ -1,0 +1,30 @@
+syntax = "proto3";
+
+package milvus;
+option go_package="github.com/upmio/unit-operator/pkg/agent/app/milvus";
+
+import "pkg/agent/app/common/pb/common.proto";
+
+message BackupRequest {
+  string backup_file = 1;
+  string backup_root_path = 2;
+  common.ObjectStorage object_storage = 3;
+}
+
+message RestoreRequest {
+  string backup_file = 1;
+  string backup_root_path = 2;
+  string suffix = 3;
+  common.ObjectStorage object_storage = 4;
+}
+
+message SetVariableRequest {
+  string key = 1;
+  string value = 2;
+}
+
+service MilvusOperation {
+  rpc Backup (BackupRequest) returns (common.Empty);
+  rpc Restore (RestoreRequest) returns (common.Empty);
+  rpc SetVariable (SetVariableRequest) returns (common.Empty);
+}

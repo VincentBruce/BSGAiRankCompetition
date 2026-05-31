@@ -1,0 +1,65 @@
+syntax = "proto3";
+
+package mysql;
+option go_package="github.com/upmio/unit-operator/pkg/agent/app/mysql";
+
+import "pkg/agent/app/common/pb/common.proto";
+
+enum Tool {
+  Xtrabackup = 0;
+  Meb = 1;
+}
+
+enum LogicalBackupMode {
+  Full = 0;
+  Database = 1;
+  Table = 2;
+}
+
+message CloneRequest {
+  string source_clone_user = 1;
+  string source_host = 2;
+  int64 source_port = 3;
+  string username = 4;
+}
+
+message LogicalBackupRequest {
+  string backup_file = 1;
+  string username = 2;
+  string database = 3;
+  string table = 4;
+  LogicalBackupMode logical_backup_mode = 5;
+  common.ObjectStorage object_storage = 6;
+}
+
+message PhysicalBackupRequest {
+  string backup_file = 1;
+  string username = 2;
+  Tool tool = 3;
+  common.ObjectStorage object_storage = 4;
+}
+
+message RestoreRequest {
+  string backup_file = 1;
+  Tool tool = 2;
+  common.ObjectStorage object_storage = 3;
+}
+
+message GtidPurgeRequest {
+  string username = 1;
+}
+
+message SetVariableRequest {
+  string key = 1;
+  string value = 2;
+  string username = 3;
+}
+
+service MysqlOperation {
+  rpc Clone (CloneRequest) returns (common.Empty);
+  rpc PhysicalBackup (PhysicalBackupRequest) returns (common.Empty);
+  rpc LogicalBackup (LogicalBackupRequest) returns (common.Empty);
+  rpc Restore (RestoreRequest ) returns (common.Empty);
+  rpc GtidPurge (GtidPurgeRequest) returns (common.Empty);
+  rpc SetVariable (SetVariableRequest) returns (common.Empty);
+}
