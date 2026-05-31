@@ -1,0 +1,14 @@
+{
+  "name": "bsgai-rank-competition",
+  "private": true,
+  "packageManager": "bun@1.3.12",
+  "workspaces": [
+    "frontend"
+  ],
+  "scripts": {
+    "typecheck": "bun run --cwd frontend typecheck",
+    "lint": "bun run --cwd frontend lint",
+    "test": "bun run --cwd frontend test",
+    "build": "bun run --cwd frontend build"
+  }
+}

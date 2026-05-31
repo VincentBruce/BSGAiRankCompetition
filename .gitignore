@@ -1,0 +1,30 @@
+.DS_Store
+Thumbs.db
+
+# Dependencies
+node_modules/
+
+# Build outputs
+target/
+build/
+dist/
+frontend/dist/
+coverage/
+
+# Local environment and caches
+.env
+.env.*
+!.env.example
+.eslintcache
+.vite/
+.vitest/
+.bun/
+.mvn/timing.properties
+
+# IDE metadata
+.idea/
+.vscode/
+*.iml
+
+# Logs
+*.log
