@@ -132,6 +132,32 @@ class PersistenceRepositoryContractTest extends MySqlContainerSupport {
     }
 
     @Test
+    void operationTaskRejectsSensitiveParamsAndFailureReasons() {
+        Cluster cluster = cluster("cluster-sensitive-task-parent", "prod", uniqueName("sensitive-task-parent"));
+        clusterRepository.insert(cluster);
+
+        assertThatThrownBy(() -> operationTaskRepository.insert(task(
+                        "task-sensitive-password",
+                        cluster.id(),
+                        OperationTaskStatus.PENDING,
+                        sensitiveJson("password"))))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> operationTaskRepository.insert(task(
+                        "task-sensitive-secret",
+                        cluster.id(),
+                        OperationTaskStatus.PENDING,
+                        sensitiveJson("secret"))))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> operationTaskRepository.insert(task(
+                        "task-stack-frame",
+                        cluster.id(),
+                        OperationTaskStatus.FAILED,
+                        params(2),
+                        "failed\n    at com.example.TaskRunner.run(TaskRunner.java:42)")))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
     void operationTaskStepPersistsJsonOrdersBySequenceAndRejectsInvalidParents() {
         Cluster cluster = cluster("cluster-step-parent", "prod", uniqueName("step-parent"));
         clusterRepository.insert(cluster);
@@ -151,6 +177,28 @@ class PersistenceRepositoryContractTest extends MySqlContainerSupport {
                 .isInstanceOf(DataIntegrityViolationException.class);
         assertThatThrownBy(() -> operationTaskStepRepository.insert(step("step-missing", "missing-task", 1, result("missing"))))
                 .isInstanceOf(RepositoryIntegrityException.class);
+    }
+
+    @Test
+    void operationTaskStepRejectsSensitiveResultsAndFailureReasons() {
+        Cluster cluster = cluster("cluster-sensitive-step-parent", "prod", uniqueName("sensitive-step-parent"));
+        clusterRepository.insert(cluster);
+        OperationTask task = task("task-sensitive-step-parent", cluster.id(), OperationTaskStatus.PENDING, params(2));
+        operationTaskRepository.insert(task);
+
+        assertThatThrownBy(() -> operationTaskStepRepository.insert(
+                        step("step-sensitive-token", task.id(), 1, sensitiveJson("token"))))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> operationTaskStepRepository.insert(
+                        step("step-sensitive-kubeconfig", task.id(), 2, sensitiveJson("kubeconfig"))))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> operationTaskStepRepository.insert(step(
+                        "step-stack-frame",
+                        task.id(),
+                        3,
+                        result("failed"),
+                        "failed\n    at com.example.StepRunner.run(StepRunner.java:42)")))
+                .isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test
@@ -189,12 +237,16 @@ class PersistenceRepositoryContractTest extends MySqlContainerSupport {
     }
 
     private OperationTask task(String id, String clusterId, OperationTaskStatus status, JsonNode params) {
+        return task(id, clusterId, status, params, null);
+    }
+
+    private OperationTask task(String id, String clusterId, OperationTaskStatus status, JsonNode params, String failureReason) {
         return new OperationTask(
                 id,
                 clusterId,
                 OperationTaskType.CREATE,
                 status,
-                null,
+                failureReason,
                 params,
                 at(100),
                 null,
@@ -203,6 +255,10 @@ class PersistenceRepositoryContractTest extends MySqlContainerSupport {
     }
 
     private OperationTaskStep step(String id, String taskId, int seq, JsonNode resultJson) {
+        return step(id, taskId, seq, resultJson, null);
+    }
+
+    private OperationTaskStep step(String id, String taskId, int seq, JsonNode resultJson, String failureReason) {
         return new OperationTaskStep(
                 id,
                 taskId,
@@ -210,7 +266,7 @@ class PersistenceRepositoryContractTest extends MySqlContainerSupport {
                 "WAIT_READY",
                 "Wait ready",
                 OperationTaskStepStatus.PENDING,
-                null,
+                failureReason,
                 "clickhouse",
                 resultJson,
                 null,
@@ -223,6 +279,10 @@ class PersistenceRepositoryContractTest extends MySqlContainerSupport {
 
     private JsonNode result(String state) {
         return JSON.objectNode().put("state", state);
+    }
+
+    private JsonNode sensitiveJson(String marker) {
+        return JSON.objectNode().put(marker, "masked");
     }
 
     private LocalDateTime at(int seconds) {

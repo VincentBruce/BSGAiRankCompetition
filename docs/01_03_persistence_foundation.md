@@ -1,16 +1,17 @@
 # PHASE 01.03 SPEC - 持久化底座
 
-- Version: `v1.1`
+- Version: `v1.2`
 - Status: `implemented`
 - Depends on:
   - `docs/01_02_backend_contract_foundation.md`
 - Changelog:
-  - `v0.1` - 初版草案；定义 MySQL / Flyway / Spring Data JDBC 持久化底座、核心表、任务表持久化形态、DB 级约束与 repository 契约测试。
+  - `v0.1` - 初版草案；定义 MySQL / Flyway / Spring JDBC 持久化底座、核心表、任务表持久化形态、DB 级约束与 repository 契约测试。
   - `v0.2` - 移除设计文档依赖；本 phase 执行所需事实改为在本文内闭合。
   - `v0.3` - 收紧无物理外键策略、MySQL 8.4 LTS 版本线、Docker/Testcontainers 前置、时间列类型、generated guard column 与默认值写入规则。
   - `v0.4` - 明确 guard column 生成规则、父行主键锁定规则、无 FK 引用完整性边界与 Flyway MySQL 模块制品名。
   - `v1.0` - 确认并发锁测试不作为强制项；以主键 `FOR UPDATE` 实现要求和验收 SQL 审查闭合风险，定稿进入实现。
   - `v1.1` - 验收通过，确认 Phase 01.03 持久化底座已实现。
+  - `v1.2` - Review 修正：将持久化访问技术表述收正为 Spring JDBC / `NamedParameterJdbcTemplate`，与显式 SQL repository 实现保持一致。
 
 ---
 
@@ -22,7 +23,7 @@ Phase 01.03 的目标是建立后端持久化底座。
 
 1. MySQL 数据源配置；
 2. Flyway migration 入口；
-3. Spring Data JDBC 持久化访问；
+3. Spring JDBC / `NamedParameterJdbcTemplate` 持久化访问；
 4. `Cluster` / `ClusterResource` 持久化模型；
 5. `OperationTask` / `OperationTaskStep` 持久化模型；
 6. 关键 DB 级约束；
@@ -38,7 +39,7 @@ Phase 01.03 的目标是建立后端持久化底座。
 - 目标数据库版本线固定为 MySQL 8.4 LTS。
 - Kubernetes 是运行态资源事实来源；UnitSet / Unit / Pod / PVC / Service / Event 不做全量落库。
 - 密码只进 K8s Secret；DB 不保存密码明文、密文、hash 或历史密码。
-- 本阶段数据库访问技术固定为 Spring Data JDBC。
+- 本阶段数据库访问技术固定为 Spring JDBC / `NamedParameterJdbcTemplate`。
 - 本阶段 schema migration 固定由 Flyway 管理。
 - 本阶段不得引入 JPA / Hibernate ORM / MyBatis / jOOQ。
 - 本阶段不得启用 Spring 自动建表。
@@ -53,7 +54,7 @@ Phase 01.03 的目标是建立后端持久化底座。
 ### 2.1 本阶段覆盖
 
 - 后端新增 MySQL JDBC driver。
-- 后端新增 Spring Data JDBC。
+- 后端新增 Spring JDBC。
 - 后端新增 Flyway。
 - 后端新增 MySQL Testcontainers。
 - 后端 datasource / flyway / jdbc 基础配置。
@@ -98,7 +99,7 @@ Phase 01.03 的目标是建立后端持久化底座。
 
 允许新增：
 
-- `spring-boot-starter-data-jdbc`;
+- `spring-boot-starter-jdbc`;
 - `flyway-core`;
 - `flyway-mysql`;
 - MySQL Connector/J；

@@ -1,12 +1,9 @@
 package com.bsgai.clickhouseops.model;
 
 import java.time.LocalDateTime;
-import org.springframework.data.annotation.Id;
-import org.springframework.data.relational.core.mapping.Table;
 
-@Table("clusters")
 public record Cluster(
-        @Id String id,
+        String id,
         String name,
         String namespace,
         String chVersion,
