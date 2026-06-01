@@ -1,7 +1,7 @@
 # PHASE 01.01 SPEC - 架构底座
 
-- Version: `v1.0`
-- Status: `confirmed`
+- Version: `v1.1`
+- Status: `implemented`
 - Depends on:
   - None
 - Changelog:
@@ -11,6 +11,7 @@
   - `v0.4` - 后端 package 布局改为常见 Spring Boot 分层。
   - `v0.5` - 明确 Maven 不管前端任务，并收紧前端目录语义。
   - `v1.0` - 定稿为中文 canonical 版本，确认可进入实现。
+  - `v1.1` - 验收通过，确认 Phase 01.01 架构底座已实现。
 
 ---
 
