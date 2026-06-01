@@ -1,0 +1,34 @@
+package com.bsgai.clickhouseops.exception;
+
+import org.springframework.http.HttpStatus;
+
+public enum ApiErrorCode {
+    VALIDATION_ERROR(HttpStatus.BAD_REQUEST, "-400001", "参数校验错误"),
+    REQUEST_FORMAT_ERROR(HttpStatus.BAD_REQUEST, "-400002", "请求格式错误"),
+    NOT_FOUND(HttpStatus.NOT_FOUND, "-404001", "接口不存在"),
+    METHOD_NOT_SUPPORTED(HttpStatus.METHOD_NOT_ALLOWED, "-405001", "请求方法不支持"),
+    UNSUPPORTED_MEDIA_TYPE(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "-415001", "媒体类型不支持"),
+    INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "-620", "Java 内部系统异常");
+
+    private final HttpStatus httpStatus;
+    private final String code;
+    private final String fallbackMessage;
+
+    ApiErrorCode(HttpStatus httpStatus, String code, String fallbackMessage) {
+        this.httpStatus = httpStatus;
+        this.code = code;
+        this.fallbackMessage = fallbackMessage;
+    }
+
+    public HttpStatus httpStatus() {
+        return httpStatus;
+    }
+
+    public String code() {
+        return code;
+    }
+
+    public String fallbackMessage() {
+        return fallbackMessage;
+    }
+}

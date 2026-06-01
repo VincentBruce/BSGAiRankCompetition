@@ -1,7 +1,7 @@
 # PHASE 01.02 SPEC - 后端契约底座
 
-- Version: `v0.5`
-- Status: `confirmed`
+- Version: `v1.0`
+- Status: `implemented`
 - Depends on:
   - `docs/01_01_architecture_foundation.md`
 - Changelog:
@@ -10,6 +10,7 @@
   - `v0.3` - 按奥卡姆剃刀收敛：移除本阶段无用途的主动应用异常实体、明确响应 4 字段恒在场、test-only fixture 适用范围扩到全部契约测试。
   - `v0.4` - 收紧 §9-13 契约测试：显式断言 `returnMessage` 为 `null` 时键仍在场，避免序列化省略空过测试。
   - `v0.5` - 明确 test-only fixture 不替代生产探针测试，收紧 400 错误归类与 OpenAPI 固定入口，确认可进入实现。
+  - `v1.0` - 验收通过，确认 Phase 01.02 后端契约底座已实现。
 
 ---
 
