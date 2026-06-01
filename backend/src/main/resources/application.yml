@@ -12,3 +12,19 @@ spring:
   sql:
     init:
       mode: never
+
+clickhouse-ops:
+  external:
+    kubernetes:
+      mode: ${CLICKHOUSE_OPS_KUBERNETES_MODE:IN_CLUSTER}
+      kubeconfig-path: ${CLICKHOUSE_OPS_KUBECONFIG_PATH:}
+      default-namespace: ${CLICKHOUSE_OPS_KUBERNETES_NAMESPACE:default}
+      connect-timeout: ${CLICKHOUSE_OPS_KUBERNETES_CONNECT_TIMEOUT:5s}
+      request-timeout: ${CLICKHOUSE_OPS_KUBERNETES_REQUEST_TIMEOUT:30s}
+    clickhouse:
+      connect-timeout: ${CLICKHOUSE_OPS_CLICKHOUSE_CONNECT_TIMEOUT:5s}
+      socket-timeout: ${CLICKHOUSE_OPS_CLICKHOUSE_SOCKET_TIMEOUT:30s}
+      query-timeout: ${CLICKHOUSE_OPS_CLICKHOUSE_QUERY_TIMEOUT:30s}
+    prometheus:
+      connect-timeout: ${CLICKHOUSE_OPS_PROMETHEUS_CONNECT_TIMEOUT:5s}
+      read-timeout: ${CLICKHOUSE_OPS_PROMETHEUS_READ_TIMEOUT:30s}
