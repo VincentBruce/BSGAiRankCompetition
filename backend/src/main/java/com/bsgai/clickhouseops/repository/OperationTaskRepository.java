@@ -1,0 +1,142 @@
+package com.bsgai.clickhouseops.repository;
+
+import com.bsgai.clickhouseops.model.OperationTask;
+import com.bsgai.clickhouseops.model.OperationTaskStatus;
+import com.bsgai.clickhouseops.model.OperationTaskType;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import org.springframework.jdbc.core.RowMapper;
+import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.ObjectMapper;
+
+@Repository
+public class OperationTaskRepository {
+
+    private final NamedParameterJdbcTemplate jdbcTemplate;
+    private final ObjectMapper objectMapper;
+    private final RowMapper<OperationTask> taskRowMapper;
+
+    public OperationTaskRepository(NamedParameterJdbcTemplate jdbcTemplate, ObjectMapper objectMapper) {
+        this.jdbcTemplate = jdbcTemplate;
+        this.objectMapper = objectMapper;
+        this.taskRowMapper = this::mapTask;
+    }
+
+    @Transactional
+    public void insert(OperationTask task) {
+        RepositorySensitiveDataGuard.rejectFailureReason("failure_reason", task.failureReason());
+        RepositorySensitiveDataGuard.rejectJson("params", task.params());
+        lockExistingActiveCluster(task.clusterId());
+        jdbcTemplate.update(
+                """
+                insert into operation_tasks (
+                    id, cluster_id, type, status, failure_reason, params,
+                    deadline, started_at, finished_at, created_at
+                ) values (
+                    :id, :clusterId, :type, :status, :failureReason, :params,
+                    :deadline, :startedAt, :finishedAt, :createdAt
+                )
+                """,
+                new MapSqlParameterSource()
+                        .addValue("id", task.id())
+                        .addValue("clusterId", task.clusterId())
+                        .addValue("type", task.type().name())
+                        .addValue("status", task.status().name())
+                        .addValue("failureReason", task.failureReason())
+                        .addValue("params", JdbcJson.write(objectMapper, "params", task.params()))
+                        .addValue("deadline", task.deadline())
+                        .addValue("startedAt", task.startedAt())
+                        .addValue("finishedAt", task.finishedAt())
+                        .addValue("createdAt", task.createdAt()));
+    }
+
+    public Optional<OperationTask> findById(String id) {
+        return single(jdbcTemplate.query(
+                """
+                select id, cluster_id, type, status, failure_reason, params,
+                       deadline, started_at, finished_at, created_at
+                from operation_tasks
+                where id = :id
+                """,
+                Map.of("id", id),
+                taskRowMapper));
+    }
+
+    public Optional<OperationTask> findActiveByClusterId(String clusterId) {
+        return single(jdbcTemplate.query(
+                """
+                select id, cluster_id, type, status, failure_reason, params,
+                       deadline, started_at, finished_at, created_at
+                from operation_tasks
+                where cluster_id = :clusterId
+                  and status in ('PENDING', 'RUNNING')
+                order by created_at, id
+                limit 1
+                """,
+                Map.of("clusterId", clusterId),
+                taskRowMapper));
+    }
+
+    @Transactional
+    public boolean updateStatus(
+            String id, OperationTaskStatus status, String failureReason, LocalDateTime finishedAt) {
+        RepositorySensitiveDataGuard.rejectFailureReason("failure_reason", failureReason);
+        int updatedRows = jdbcTemplate.update(
+                """
+                update operation_tasks
+                set status = :status,
+                    failure_reason = :failureReason,
+                    finished_at = :finishedAt
+                where id = :id
+                """,
+                new MapSqlParameterSource()
+                        .addValue("id", id)
+                        .addValue("status", status.name())
+                        .addValue("failureReason", failureReason)
+                        .addValue("finishedAt", finishedAt));
+        return updatedRows == 1;
+    }
+
+    private void lockExistingActiveCluster(String clusterId) {
+        List<String> deletedMarkers = jdbcTemplate.query(
+                """
+                select case when deleted_at is null then 'ACTIVE' else 'DELETED' end as deleted_marker
+                from clusters
+                where id = :clusterId
+                for update
+                """,
+                Map.of("clusterId", clusterId),
+                (resultSet, rowNumber) -> resultSet.getString("deleted_marker"));
+        if (deletedMarkers.isEmpty()) {
+            throw new RepositoryIntegrityException("Cluster does not exist: " + clusterId);
+        }
+        if ("DELETED".equals(deletedMarkers.getFirst())) {
+            throw new RepositoryIntegrityException("Cluster has been deleted: " + clusterId);
+        }
+    }
+
+    private Optional<OperationTask> single(List<OperationTask> tasks) {
+        return tasks.stream().findFirst();
+    }
+
+    private OperationTask mapTask(ResultSet resultSet, int rowNumber) throws SQLException {
+        return new OperationTask(
+                resultSet.getString("id"),
+                resultSet.getString("cluster_id"),
+                OperationTaskType.valueOf(resultSet.getString("type")),
+                OperationTaskStatus.valueOf(resultSet.getString("status")),
+                resultSet.getString("failure_reason"),
+                JdbcJson.read(objectMapper, "params", resultSet.getString("params")),
+                JdbcValues.nullableLocalDateTime(resultSet, "deadline"),
+                JdbcValues.nullableLocalDateTime(resultSet, "started_at"),
+                JdbcValues.nullableLocalDateTime(resultSet, "finished_at"),
+                JdbcValues.localDateTime(resultSet, "created_at"));
+    }
+}

@@ -1,0 +1,299 @@
+package com.bsgai.clickhouseops;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import com.bsgai.clickhouseops.model.Cluster;
+import com.bsgai.clickhouseops.model.ClusterLifecyclePhase;
+import com.bsgai.clickhouseops.model.ClusterResource;
+import com.bsgai.clickhouseops.model.ClusterResourceComponent;
+import com.bsgai.clickhouseops.model.OperationTask;
+import com.bsgai.clickhouseops.model.OperationTaskStatus;
+import com.bsgai.clickhouseops.model.OperationTaskStep;
+import com.bsgai.clickhouseops.model.OperationTaskStepStatus;
+import com.bsgai.clickhouseops.model.OperationTaskType;
+import com.bsgai.clickhouseops.repository.ClusterRepository;
+import com.bsgai.clickhouseops.repository.ClusterResourceRepository;
+import com.bsgai.clickhouseops.repository.OperationTaskRepository;
+import com.bsgai.clickhouseops.repository.OperationTaskStepRepository;
+import com.bsgai.clickhouseops.repository.RepositoryIntegrityException;
+import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
+import java.util.List;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.dao.DataAccessException;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.jdbc.core.JdbcTemplate;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.JsonNodeFactory;
+
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
+class PersistenceRepositoryContractTest extends MySqlContainerSupport {
+
+    private static final JsonNodeFactory JSON = JsonNodeFactory.instance;
+
+    @Autowired
+    private ClusterRepository clusterRepository;
+
+    @Autowired
+    private ClusterResourceRepository clusterResourceRepository;
+
+    @Autowired
+    private OperationTaskRepository operationTaskRepository;
+
+    @Autowired
+    private OperationTaskStepRepository operationTaskStepRepository;
+
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
+
+    @Test
+    void clusterPersistsFieldsAndEnforcesActiveNameAndLifecycleConstraints() {
+        Cluster cluster = cluster("cluster-a", "prod", "analytics");
+
+        clusterRepository.insert(cluster);
+
+        assertThat(clusterRepository.findById(cluster.id())).hasValue(cluster);
+        assertThat(clusterRepository.findActiveByName(cluster.namespace(), cluster.name())).hasValue(cluster);
+        assertThatThrownBy(() -> clusterRepository.insert(cluster("cluster-b", "prod", "analytics")))
+                .isInstanceOf(DataAccessException.class);
+
+        LocalDateTime deletedAt = at(10);
+        clusterRepository.softDelete(cluster.id(), deletedAt);
+
+        Cluster replacement = cluster("cluster-c", "prod", "analytics");
+        clusterRepository.insert(replacement);
+        assertThat(clusterRepository.findActiveByName("prod", "analytics")).hasValue(replacement);
+
+        assertThatThrownBy(() -> clusterRepository.insert(cluster("cluster-d", "qa", "bad-replicas", 4, 3)))
+                .isInstanceOf(DataAccessException.class);
+        assertThatThrownBy(() -> clusterRepository.insert(cluster("cluster-e", "qa", "bad-keeper", 2, 2)))
+                .isInstanceOf(DataAccessException.class);
+        assertThatThrownBy(this::insertDeletedClusterWithoutDeletedAt)
+                .isInstanceOf(DataAccessException.class);
+    }
+
+    @Test
+    void clusterResourcePersistsThroughRepositoryAndRejectsInvalidParents() {
+        Cluster cluster = cluster("cluster-resource-parent", "prod", uniqueName("resource-parent"));
+        clusterRepository.insert(cluster);
+
+        ClusterResource clickhouse = resource("resource-a", cluster.id(), ClusterResourceComponent.CLICKHOUSE);
+        ClusterResource keeper = resource("resource-b", cluster.id(), ClusterResourceComponent.KEEPER);
+        ClusterResource clusterLevel = resource("resource-c", cluster.id(), ClusterResourceComponent.CLUSTER);
+        ClusterResource componentless = resource("resource-d", cluster.id(), null);
+
+        clusterResourceRepository.insert(clickhouse);
+        clusterResourceRepository.insert(keeper);
+        clusterResourceRepository.insert(clusterLevel);
+        clusterResourceRepository.insert(componentless);
+
+        assertThat(clusterResourceRepository.findByClusterId(cluster.id()))
+                .containsExactly(clickhouse, keeper, clusterLevel, componentless);
+        assertThatThrownBy(() -> clusterResourceRepository.insert(resource("resource-missing", "missing-cluster", null)))
+                .isInstanceOf(RepositoryIntegrityException.class);
+
+        clusterRepository.softDelete(cluster.id(), at(20));
+        assertThatThrownBy(() -> clusterResourceRepository.insert(resource("resource-deleted", cluster.id(), null)))
+                .isInstanceOf(RepositoryIntegrityException.class);
+    }
+
+    @Test
+    void operationTaskPersistsJsonAndEnforcesActiveTaskGuard() {
+        Cluster cluster = cluster("cluster-task-parent", "prod", uniqueName("task-parent"));
+        clusterRepository.insert(cluster);
+
+        OperationTask first = task("task-a", cluster.id(), OperationTaskStatus.PENDING, params(2));
+        operationTaskRepository.insert(first);
+
+        assertThat(operationTaskRepository.findById(first.id())).hasValueSatisfying(actual -> {
+            assertThat(actual.params()).isEqualTo(params(2));
+            assertThat(actual.params().isObject()).isTrue();
+        });
+        assertThat(operationTaskRepository.findActiveByClusterId(cluster.id())).hasValue(first);
+        assertThatThrownBy(() -> operationTaskRepository.insert(task("task-b", cluster.id(), OperationTaskStatus.RUNNING, params(3))))
+                .isInstanceOf(DataIntegrityViolationException.class);
+
+        operationTaskRepository.updateStatus(first.id(), OperationTaskStatus.FAILED, "create failed", at(30));
+
+        OperationTask second = task("task-c", cluster.id(), OperationTaskStatus.PENDING, params(3));
+        operationTaskRepository.insert(second);
+        assertThat(operationTaskRepository.findActiveByClusterId(cluster.id())).hasValue(second);
+
+        assertThatThrownBy(() -> operationTaskRepository.insert(task("task-missing", "missing-cluster", OperationTaskStatus.PENDING, params(2))))
+                .isInstanceOf(RepositoryIntegrityException.class);
+
+        clusterRepository.softDelete(cluster.id(), at(40));
+        assertThatThrownBy(() -> operationTaskRepository.insert(task("task-deleted", cluster.id(), OperationTaskStatus.PENDING, params(2))))
+                .isInstanceOf(RepositoryIntegrityException.class);
+    }
+
+    @Test
+    void operationTaskStepPersistsJsonOrdersBySequenceAndRejectsInvalidParents() {
+        Cluster cluster = cluster("cluster-step-parent", "prod", uniqueName("step-parent"));
+        clusterRepository.insert(cluster);
+        OperationTask task = task("task-step-parent", cluster.id(), OperationTaskStatus.PENDING, params(2));
+        operationTaskRepository.insert(task);
+
+        OperationTaskStep second = step("step-b", task.id(), 2, result("keeper-ready"));
+        OperationTaskStep first = step("step-a", task.id(), 1, result("clickhouse-ready"));
+
+        operationTaskStepRepository.insert(second);
+        operationTaskStepRepository.insert(first);
+
+        assertThat(operationTaskStepRepository.findByTaskId(task.id()))
+                .containsExactly(first, second)
+                .allSatisfy(actual -> assertThat(actual.resultJson().isObject()).isTrue());
+        assertThatThrownBy(() -> operationTaskStepRepository.insert(step("step-duplicate", task.id(), 1, result("duplicate"))))
+                .isInstanceOf(DataIntegrityViolationException.class);
+        assertThatThrownBy(() -> operationTaskStepRepository.insert(step("step-missing", "missing-task", 1, result("missing"))))
+                .isInstanceOf(RepositoryIntegrityException.class);
+    }
+
+    @Test
+    void schemaUsesGeneratedGuardsDatetimeMillisAndNoPhysicalForeignKeys() {
+        assertThat(generatedColumnExtra("clusters", "active_name_guard")).containsIgnoringCase("stored generated");
+        assertThat(generatedColumnExtra("operation_tasks", "active_task_guard")).containsIgnoringCase("stored generated");
+        assertThat(datetimePrecisions()).containsOnly(3);
+        assertThat(foreignKeyCount()).isZero();
+    }
+
+    private Cluster cluster(String id, String namespace, String name) {
+        return cluster(id, namespace, name, 2, 3);
+    }
+
+    private Cluster cluster(String id, String namespace, String name, int chReplicas, int keeperReplicas) {
+        return new Cluster(
+                id,
+                name,
+                namespace,
+                "26.3.9.8",
+                chReplicas,
+                keeperReplicas,
+                "2",
+                "4Gi",
+                "100Gi",
+                null,
+                true,
+                ClusterLifecyclePhase.CREATING,
+                at(0),
+                at(0),
+                null);
+    }
+
+    private ClusterResource resource(String id, String clusterId, ClusterResourceComponent component) {
+        return new ClusterResource(id, clusterId, "UnitSet", "upm.syntropycloud.io/v1alpha2", id, "prod", component, at(1));
+    }
+
+    private OperationTask task(String id, String clusterId, OperationTaskStatus status, JsonNode params) {
+        return new OperationTask(
+                id,
+                clusterId,
+                OperationTaskType.CREATE,
+                status,
+                null,
+                params,
+                at(100),
+                null,
+                null,
+                at(2));
+    }
+
+    private OperationTaskStep step(String id, String taskId, int seq, JsonNode resultJson) {
+        return new OperationTaskStep(
+                id,
+                taskId,
+                seq,
+                "WAIT_READY",
+                "Wait ready",
+                OperationTaskStepStatus.PENDING,
+                null,
+                "clickhouse",
+                resultJson,
+                null,
+                null);
+    }
+
+    private JsonNode params(int replicas) {
+        return JSON.objectNode().put("replicas", replicas);
+    }
+
+    private JsonNode result(String state) {
+        return JSON.objectNode().put("state", state);
+    }
+
+    private LocalDateTime at(int seconds) {
+        return LocalDateTime.of(2026, 6, 1, 10, 30, 0)
+                .plusSeconds(seconds)
+                .truncatedTo(ChronoUnit.MILLIS);
+    }
+
+    private String uniqueName(String prefix) {
+        return prefix + "-" + UUID.randomUUID().toString().substring(0, 8);
+    }
+
+    private void insertDeletedClusterWithoutDeletedAt() {
+        jdbcTemplate.update(
+                """
+                insert into clusters (
+                    id, name, namespace, ch_version, ch_replicas, keeper_replicas,
+                    ch_cpu, ch_memory, ch_disk_size, storage_class, monitoring_enabled,
+                    lifecycle_phase, created_at, updated_at, deleted_at
+                ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                "cluster-deleted-invalid",
+                uniqueName("deleted-invalid"),
+                "prod",
+                "26.3.9.8",
+                2,
+                3,
+                "2",
+                "4Gi",
+                "100Gi",
+                null,
+                true,
+                "DELETED",
+                at(0),
+                at(0),
+                null);
+    }
+
+    private String generatedColumnExtra(String tableName, String columnName) {
+        return jdbcTemplate.queryForObject(
+                """
+                select extra
+                from information_schema.columns
+                where table_schema = database()
+                  and table_name = ?
+                  and column_name = ?
+                """,
+                String.class,
+                tableName,
+                columnName);
+    }
+
+    private List<Integer> datetimePrecisions() {
+        return jdbcTemplate.queryForList(
+                """
+                select datetime_precision
+                from information_schema.columns
+                where table_schema = database()
+                  and table_name in ('clusters', 'cluster_resources', 'operation_tasks', 'operation_task_steps')
+                  and data_type = 'datetime'
+                """,
+                Integer.class);
+    }
+
+    private Integer foreignKeyCount() {
+        return jdbcTemplate.queryForObject(
+                """
+                select count(*)
+                from information_schema.referential_constraints
+                where constraint_schema = database()
+                """,
+                Integer.class);
+    }
+}

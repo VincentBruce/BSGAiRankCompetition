@@ -12,7 +12,7 @@ import org.springframework.test.web.servlet.MockMvc;
 
 @SpringBootTest
 @AutoConfigureMockMvc
-class OpenApiEndpointContractTest {
+class OpenApiEndpointContractTest extends MySqlContainerSupport {
 
     @Autowired
     private MockMvc mockMvc;
