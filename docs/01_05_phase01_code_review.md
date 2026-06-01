@@ -1,7 +1,7 @@
 # PHASE 01.05 SPEC - Phase 01 代码走查
 
-- Version: `v1.0`
-- Status: `confirmed`
+- Version: `v1.1`
+- Status: `implemented`
 - Depends on:
   - `docs/01_01_architecture_foundation.md`
   - `docs/01_02_backend_contract_foundation.md`
@@ -11,6 +11,7 @@
   - `v0.1` - 初版草案；定义 Phase 01 已交付代码的整体走查、稳定化修正、门禁复核与剩余风险收口。
   - `v0.2` - 收紧 P0/P1 阻断口径、跨层一致性检查、review 报告落盘、跨 phase 修复记录规则与分支纪律。
   - `v1.0` - 确认 review runbook、落盘报告、跨层一致性与阻断口径可执行，定稿进入实现。
+  - `v1.1` (2026-06-01, implemented): 完成 Phase 01.01 - 01.04 代码走查；确认无未解决 P0/P1，补充 Kubernetes kubeconfig 异常与数据库 enum CHECK 契约测试，并落盘 `docs/01_05_phase01_code_review_report.md`。
 
 ---
 
