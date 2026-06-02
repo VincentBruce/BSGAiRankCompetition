@@ -1,7 +1,7 @@
 # PHASE 01.05 SPEC - Phase 01 代码走查
 
-- Version: `v1.0`
-- Status: `confirmed`
+- Version: `v1.2`
+- Status: `implemented`
 - Depends on:
   - `docs/01_01_architecture_foundation.md`
   - `docs/01_02_backend_contract_foundation.md`
@@ -9,8 +9,10 @@
   - `docs/01_04_external_contract_foundation.md`
 - Changelog:
   - `v0.1` - 初版草案；定义 Phase 01 已交付代码的整体走查、稳定化修正、门禁复核与剩余风险收口。
-  - `v0.2` - 收紧 P0/P1 阻断口径、跨层一致性检查、review 报告落盘、跨 phase 修复记录规则与分支纪律。
-  - `v1.0` - 确认 review runbook、落盘报告、跨层一致性与阻断口径可执行，定稿进入实现。
+  - `v0.2` - 收紧 P0/P1 阻断口径、跨层一致性检查、跨 phase 修复记录规则与分支纪律。
+  - `v1.0` - 确认 review runbook、跨层一致性与阻断口径可执行，定稿进入实现。
+  - `v1.1` (2026-06-01, implemented): 完成 Phase 01.01 - 01.04 代码走查；确认无未解决 P0/P1，补充 Kubernetes kubeconfig 异常与数据库 enum CHECK 契约测试。
+  - `v1.2` (2026-06-02, implemented): 移除独立 review report 交付物；本阶段结论由实现线程最终回复与本 spec changelog 收口。
 
 ---
 
@@ -18,7 +20,7 @@
 
 Phase 01.05 的目标是对 Phase 01 的全部已交付工程地基做一次代码走查与稳定化收口。
 
-本阶段是 runbook 型 review spec：它定义审查步骤、修复边界、验收门禁与落盘报告，不定义新产品能力。
+本阶段是 runbook 型 review spec：它定义审查步骤、修复边界、验收门禁与输出要求，不定义新产品能力。
 
 本阶段完成后，必须确认：
 
@@ -41,7 +43,7 @@ Phase 01.05 的目标是对 Phase 01 的全部已交付工程地基做一次代�
 - `docs/ai-usage.md` 暂不处理、暂不提交、暂不删除。
 - 已实现 phase spec 是本阶段主要验收依据。
 - Master Spec sealed decisions 仍是不可突破边界。
-- 本阶段 findings 必须落盘到 `docs/01_05_phase01_code_review_report.md`。
+- 本阶段不交付独立 review report 文件。
 
 ---
 
@@ -219,7 +221,6 @@ Phase 01.05 的目标是对 Phase 01 的全部已交付工程地基做一次代�
 - 修正不符合 phase spec 的命名、package、配置或异常映射；
 - 收紧敏感信息扫描或脱敏；
 - 更新 01.05 spec 状态与 changelog。
-- 创建或更新 `docs/01_05_phase01_code_review_report.md`。
 
 本阶段不得：
 
@@ -240,7 +241,7 @@ Phase 01.05 的目标是对 Phase 01 的全部已交付工程地基做一次代�
 
 - 本阶段可以修正 01.01 - 01.04 代码实现中的偏差。
 - 不回写 01.01 - 01.04 phase spec 状态、版本或历史边界。
-- 所有本阶段发现和修复的跨 phase 问题，只记录在 01.05 spec changelog 与 `docs/01_05_phase01_code_review_report.md`。
+- 所有本阶段发现和修复的跨 phase 问题，记录在实现线程最终回复与 01.05 spec changelog 中。
 - 若修复会改变 01.01 - 01.04 已确认的交付边界，必须停止并请用户重新开新 phase。
 
 ---
@@ -253,12 +254,11 @@ Phase 01.05 的目标是对 Phase 01 的全部已交付工程地基做一次代�
 4. 阅读 `AGENTS.md`、Master Spec 与 `Depends on` 中的 phase specs。
 5. 对照 §4 做代码走查。
 6. 先列 findings，按 P0 / P1 / P2 / P3 分级。
-7. 将 findings 和处置结果写入 `docs/01_05_phase01_code_review_report.md`。
-8. 修复 P0 / P1。
-9. 低风险 P2 可修复；高风险 P2 记录为后续项。
-10. 运行 §7 门禁。
-11. 执行 staged diff 与敏感信息扫描。
-12. 将本 spec 更新为 `implemented`，changelog 写明 review 结果和修复范围。
+7. 修复 P0 / P1。
+8. 低风险 P2 可修复；高风险 P2 记录为后续项。
+9. 运行 §7 门禁。
+10. 执行 staged diff 与敏感信息扫描。
+11. 将本 spec 更新为 `implemented`，changelog 写明 review 结果和修复范围。
 
 ---
 
@@ -278,7 +278,6 @@ bun run build
 
 - `git status` 中除明确排除的 `docs/ai-usage.md` 外，没有无关文件；
 - staged diff 只包含 01.05 review / fix 范围；
-- `docs/01_05_phase01_code_review_report.md` 已记录 P0 / P1 / P2 / P3 findings 与处置结果；
 - staged diff 不包含真实 kubeconfig、token、password、secret、apikey、JDBC URL 凭据；
 - 未新增业务 API；
 - 未新增业务流程；
@@ -295,7 +294,6 @@ bun run build
 - P0 / P1 / P2 / P3 findings；
 - 已修复项；
 - 未修复但接受的剩余风险；
-- `docs/01_05_phase01_code_review_report.md` 的路径；
 - 执行过的门禁命令与结果；
 - 是否触碰 `docs/ai-usage.md`。
 

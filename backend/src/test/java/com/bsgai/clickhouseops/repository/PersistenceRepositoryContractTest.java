@@ -210,6 +210,20 @@ class PersistenceRepositoryContractTest extends MySqlContainerSupport {
         assertThat(foreignKeyCount()).isZero();
     }
 
+    @Test
+    void schemaRejectsInvalidEnumValues() {
+        assertThatThrownBy(() -> insertClusterWithLifecycle("BROKEN"))
+                .isInstanceOf(DataAccessException.class);
+        assertThatThrownBy(() -> insertClusterResourceWithComponent("broken"))
+                .isInstanceOf(DataAccessException.class);
+        assertThatThrownBy(() -> insertOperationTaskWithTypeAndStatus("BROKEN", "PENDING"))
+                .isInstanceOf(DataAccessException.class);
+        assertThatThrownBy(() -> insertOperationTaskWithTypeAndStatus("CREATE", "BROKEN"))
+                .isInstanceOf(DataAccessException.class);
+        assertThatThrownBy(() -> insertOperationTaskStepWithStatus("BROKEN"))
+                .isInstanceOf(DataAccessException.class);
+    }
+
     private Cluster cluster(String id, String namespace, String name) {
         return cluster(id, namespace, name, 2, 3);
     }
@@ -319,6 +333,90 @@ class PersistenceRepositoryContractTest extends MySqlContainerSupport {
                 "DELETED",
                 at(0),
                 at(0),
+                null);
+    }
+
+    private void insertClusterWithLifecycle(String lifecyclePhase) {
+        jdbcTemplate.update(
+                """
+                insert into clusters (
+                    id, name, namespace, ch_version, ch_replicas, keeper_replicas,
+                    ch_cpu, ch_memory, ch_disk_size, storage_class, monitoring_enabled,
+                    lifecycle_phase, created_at, updated_at, deleted_at
+                ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                uniqueName("cluster-invalid-lifecycle"),
+                uniqueName("invalid-lifecycle"),
+                "prod",
+                "26.3.9.8",
+                2,
+                3,
+                "2",
+                "4Gi",
+                "100Gi",
+                null,
+                true,
+                lifecyclePhase,
+                at(0),
+                at(0),
+                null);
+    }
+
+    private void insertClusterResourceWithComponent(String component) {
+        jdbcTemplate.update(
+                """
+                insert into cluster_resources (
+                    id, cluster_id, kind, api_version, name, namespace, component, created_at
+                ) values (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                uniqueName("resource-invalid-component"),
+                "missing-cluster",
+                "UnitSet",
+                "upm.syntropycloud.io/v1alpha2",
+                uniqueName("resource"),
+                "prod",
+                component,
+                at(1));
+    }
+
+    private void insertOperationTaskWithTypeAndStatus(String type, String status) {
+        jdbcTemplate.update(
+                """
+                insert into operation_tasks (
+                    id, cluster_id, type, status, failure_reason, params,
+                    deadline, started_at, finished_at, created_at
+                ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                uniqueName("task-invalid-enum"),
+                "missing-cluster",
+                type,
+                status,
+                null,
+                "{}",
+                at(100),
+                null,
+                null,
+                at(2));
+    }
+
+    private void insertOperationTaskStepWithStatus(String status) {
+        jdbcTemplate.update(
+                """
+                insert into operation_task_steps (
+                    id, task_id, seq, step_code, name, status, failure_reason,
+                    target, result_json, started_at, finished_at
+                ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                uniqueName("step-invalid-status"),
+                "missing-task",
+                1,
+                "WAIT_READY",
+                "Wait ready",
+                status,
+                null,
+                "clickhouse",
+                "{}",
+                null,
                 null);
     }
 
