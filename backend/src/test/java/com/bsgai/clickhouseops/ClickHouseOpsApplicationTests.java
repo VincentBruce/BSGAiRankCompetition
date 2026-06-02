@@ -1,5 +1,6 @@
 package com.bsgai.clickhouseops;
 
+import com.bsgai.clickhouseops.support.MySqlContainerSupport;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
 

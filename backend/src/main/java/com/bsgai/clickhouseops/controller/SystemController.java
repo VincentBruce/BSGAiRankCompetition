@@ -1,6 +1,6 @@
 package com.bsgai.clickhouseops.controller;
 
-import com.bsgai.clickhouseops.common.ApiResponse;
+import com.bsgai.clickhouseops.common.response.ApiResponse;
 import com.bsgai.clickhouseops.dto.HealthStatusResponse;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;

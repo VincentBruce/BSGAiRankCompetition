@@ -1,7 +1,7 @@
 package com.bsgai.clickhouseops.exception;
 
-import com.bsgai.clickhouseops.common.ApiResponse;
-import com.bsgai.clickhouseops.config.ApiErrorMessageProperties;
+import com.bsgai.clickhouseops.common.response.ApiResponse;
+import com.bsgai.clickhouseops.config.api.ApiErrorMessageProperties;
 import com.bsgai.clickhouseops.dto.ErrorMessage;
 import com.bsgai.clickhouseops.dto.ValidationErrorMessage;
 import com.bsgai.clickhouseops.dto.ValidationFieldMessage;
