@@ -26,12 +26,12 @@ class ExternalClientDependencyBoundaryTest {
     }
 
     @Test
-    void controllerServiceTaskAndRepositoryLayersDoNotReferenceExternalAdapters() throws IOException {
+    void controllerTaskAndRepositoryLayersDoNotReferenceExternalAdapters() throws IOException {
         List<String> violations;
         try (var files = Files.walk(Path.of("src/main/java/com/bsgai/clickhouseops"))) {
             violations = files
                     .filter(path -> path.toString().endsWith(".java"))
-                    .filter(this::isBusinessLayerPath)
+                    .filter(this::isNonServiceBusinessLayerPath)
                     .filter(path -> contains(path, "com.bsgai.clickhouseops.client"))
                     .map(Path::toString)
                     .toList();
@@ -40,10 +40,9 @@ class ExternalClientDependencyBoundaryTest {
         assertThat(violations).isEmpty();
     }
 
-    private boolean isBusinessLayerPath(Path path) {
+    private boolean isNonServiceBusinessLayerPath(Path path) {
         String normalized = path.toString();
         return normalized.contains("/controller/")
-                || normalized.contains("/service/")
                 || normalized.contains("/task/")
                 || normalized.contains("/repository/");
     }

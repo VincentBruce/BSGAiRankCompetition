@@ -224,11 +224,112 @@ class PersistenceRepositoryContractTest extends MySqlContainerSupport {
                 .isInstanceOf(DataAccessException.class);
     }
 
+    @Test
+    void clusterReadQueriesPageActiveClustersByKeywordPhaseAndActiveId() {
+        String suffix = UUID.randomUUID().toString().substring(0, 8);
+        Cluster running = cluster(
+                "cluster-read-running-" + suffix,
+                "analytics-" + suffix,
+                "ch-running-" + suffix,
+                2,
+                3,
+                ClusterLifecyclePhase.RUNNING);
+        Cluster failed = cluster(
+                "cluster-read-failed-" + suffix,
+                "archive-" + suffix,
+                "ch-failed-" + suffix,
+                2,
+                3,
+                ClusterLifecyclePhase.CREATE_FAILED);
+        Cluster deleted = cluster(
+                "cluster-read-deleted-" + suffix,
+                "analytics-" + suffix,
+                "ch-deleted-" + suffix,
+                2,
+                3,
+                ClusterLifecyclePhase.RUNNING);
+        clusterRepository.insert(running);
+        clusterRepository.insert(failed);
+        clusterRepository.insert(deleted);
+        clusterRepository.softDelete(deleted.id(), at(50));
+
+        assertThat(clusterRepository.findActivePage(suffix, null, 1, 20).items())
+                .extracting(Cluster::id)
+                .contains(running.id(), failed.id())
+                .doesNotContain(deleted.id());
+        assertThat(clusterRepository.findActivePage("archive-" + suffix, null, 1, 20).items())
+                .extracting(Cluster::id)
+                .containsExactly(failed.id());
+        assertThat(clusterRepository.findActivePage(suffix, ClusterLifecyclePhase.RUNNING, 1, 20).items())
+                .extracting(Cluster::id)
+                .containsExactly(running.id());
+        assertThat(clusterRepository.findActiveById(running.id())).hasValue(running);
+        assertThat(clusterRepository.findActiveById(deleted.id())).isEmpty();
+    }
+
+    @Test
+    void clusterReadRepositoriesReturnTopLevelResourcesAndLatestTaskForCurrentPage() {
+        String suffix = UUID.randomUUID().toString().substring(0, 8);
+        Cluster cluster = cluster(
+                "cluster-read-relations-" + suffix,
+                "analytics-" + suffix,
+                "ch-relations-" + suffix,
+                2,
+                3,
+                ClusterLifecyclePhase.RUNNING);
+        clusterRepository.insert(cluster);
+        ClusterResource clickhouse = resource(
+                "resource-read-clickhouse-" + suffix,
+                cluster.id(),
+                ClusterResourceComponent.CLICKHOUSE);
+        ClusterResource keeper = resource(
+                "resource-read-keeper-" + suffix,
+                cluster.id(),
+                ClusterResourceComponent.KEEPER);
+        clusterResourceRepository.insert(clickhouse);
+        clusterResourceRepository.insert(keeper);
+
+        OperationTask oldTask = task(
+                "task-read-old-" + suffix,
+                cluster.id(),
+                OperationTaskStatus.SUCCEEDED,
+                params(2),
+                null,
+                OperationTaskType.CREATE,
+                at(2));
+        OperationTask latestTask = task(
+                "task-read-new-" + suffix,
+                cluster.id(),
+                OperationTaskStatus.FAILED,
+                params(3),
+                "failed safely",
+                OperationTaskType.HEALTH_DIAGNOSIS,
+                at(5));
+        operationTaskRepository.insert(oldTask);
+        operationTaskRepository.insert(latestTask);
+
+        assertThat(clusterResourceRepository.findByClusterIds(List.of(cluster.id())))
+                .containsEntry(cluster.id(), List.of(clickhouse, keeper));
+        assertThat(operationTaskRepository.findLatestByClusterId(cluster.id())).hasValue(latestTask);
+        assertThat(operationTaskRepository.findLatestByClusterIds(List.of(cluster.id())))
+                .containsEntry(cluster.id(), latestTask);
+    }
+
     private Cluster cluster(String id, String namespace, String name) {
         return cluster(id, namespace, name, 2, 3);
     }
 
     private Cluster cluster(String id, String namespace, String name, int chReplicas, int keeperReplicas) {
+        return cluster(id, namespace, name, chReplicas, keeperReplicas, ClusterLifecyclePhase.CREATING);
+    }
+
+    private Cluster cluster(
+            String id,
+            String namespace,
+            String name,
+            int chReplicas,
+            int keeperReplicas,
+            ClusterLifecyclePhase lifecyclePhase) {
         return new Cluster(
                 id,
                 name,
@@ -241,7 +342,7 @@ class PersistenceRepositoryContractTest extends MySqlContainerSupport {
                 "100Gi",
                 null,
                 true,
-                ClusterLifecyclePhase.CREATING,
+                lifecyclePhase,
                 at(0),
                 at(0),
                 null);
@@ -256,17 +357,28 @@ class PersistenceRepositoryContractTest extends MySqlContainerSupport {
     }
 
     private OperationTask task(String id, String clusterId, OperationTaskStatus status, JsonNode params, String failureReason) {
+        return task(id, clusterId, status, params, failureReason, OperationTaskType.CREATE, at(2));
+    }
+
+    private OperationTask task(
+            String id,
+            String clusterId,
+            OperationTaskStatus status,
+            JsonNode params,
+            String failureReason,
+            OperationTaskType type,
+            LocalDateTime createdAt) {
         return new OperationTask(
                 id,
                 clusterId,
-                OperationTaskType.CREATE,
+                type,
                 status,
                 failureReason,
                 params,
                 at(100),
                 null,
                 null,
-                at(2));
+                createdAt);
     }
 
     private OperationTaskStep step(String id, String taskId, int seq, JsonNode resultJson) {

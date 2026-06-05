@@ -70,6 +70,20 @@ public class ClusterRepository {
                 CLUSTER_ROW_MAPPER));
     }
 
+    public Optional<Cluster> findActiveById(String id) {
+        return single(jdbcTemplate.query(
+                """
+                select id, name, namespace, ch_version, ch_replicas, keeper_replicas,
+                       ch_cpu, ch_memory, ch_disk_size, storage_class, monitoring_enabled,
+                       lifecycle_phase, created_at, updated_at, deleted_at
+                from clusters
+                where id = :id
+                  and deleted_at is null
+                """,
+                Map.of("id", id),
+                CLUSTER_ROW_MAPPER));
+    }
+
     public Optional<Cluster> findActiveByName(String namespace, String name) {
         return single(jdbcTemplate.query(
                 """
@@ -85,6 +99,34 @@ public class ClusterRepository {
                 CLUSTER_ROW_MAPPER));
     }
 
+    public ClusterPage findActivePage(String keyword, ClusterLifecyclePhase phase, int page, int size) {
+        MapSqlParameterSource parameters = new MapSqlParameterSource()
+                .addValue("limit", size)
+                .addValue("offset", (page - 1) * size);
+        String whereClause = activePageWhereClause(keyword, phase, parameters);
+        List<Cluster> items = jdbcTemplate.query(
+                """
+                select id, name, namespace, ch_version, ch_replicas, keeper_replicas,
+                       ch_cpu, ch_memory, ch_disk_size, storage_class, monitoring_enabled,
+                       lifecycle_phase, created_at, updated_at, deleted_at
+                from clusters
+                %s
+                order by created_at desc, id
+                limit :limit offset :offset
+                """.formatted(whereClause),
+                parameters,
+                CLUSTER_ROW_MAPPER);
+        Long total = jdbcTemplate.queryForObject(
+                """
+                select count(*)
+                from clusters
+                %s
+                """.formatted(whereClause),
+                parameters,
+                Long.class);
+        return new ClusterPage(items, total == null ? 0 : total);
+    }
+
     @Transactional
     public boolean softDelete(String id, LocalDateTime deletedAt) {
         int updatedRows = jdbcTemplate.update(
@@ -98,6 +140,22 @@ public class ClusterRepository {
                 """,
                 Map.of("id", id, "lifecyclePhase", ClusterLifecyclePhase.DELETED.name(), "deletedAt", deletedAt));
         return updatedRows == 1;
+    }
+
+    private String activePageWhereClause(
+            String keyword,
+            ClusterLifecyclePhase phase,
+            MapSqlParameterSource parameters) {
+        StringBuilder where = new StringBuilder("where deleted_at is null");
+        if (keyword != null && !keyword.isBlank()) {
+            where.append(" and (name like :keyword or namespace like :keyword)");
+            parameters.addValue("keyword", "%" + keyword.trim() + "%");
+        }
+        if (phase != null) {
+            where.append(" and lifecycle_phase = :phase");
+            parameters.addValue("phase", phase.name());
+        }
+        return where.toString();
     }
 
     private static Optional<Cluster> single(List<Cluster> clusters) {
