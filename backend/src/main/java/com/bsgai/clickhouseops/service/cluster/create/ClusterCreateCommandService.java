@@ -11,11 +11,13 @@ import com.bsgai.clickhouseops.model.task.OperationTask;
 import com.bsgai.clickhouseops.model.task.OperationTaskType;
 import com.bsgai.clickhouseops.repository.cluster.ClusterRepository;
 import com.bsgai.clickhouseops.repository.resource.ClusterResourceRepository;
+import com.bsgai.clickhouseops.repository.task.OperationTaskRepository;
 import com.bsgai.clickhouseops.service.task.TaskCommandService;
 import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
@@ -33,6 +35,7 @@ public class ClusterCreateCommandService {
     private final ClusterCreatePreflightService preflightService;
     private final ClusterRepository clusterRepository;
     private final ClusterResourceRepository resourceRepository;
+    private final OperationTaskRepository taskRepository;
     private final TaskCommandService taskCommandService;
     private final ClusterCreateProperties properties;
     private final Clock clock;
@@ -42,6 +45,7 @@ public class ClusterCreateCommandService {
             ClusterCreatePreflightService preflightService,
             ClusterRepository clusterRepository,
             ClusterResourceRepository resourceRepository,
+            OperationTaskRepository taskRepository,
             TaskCommandService taskCommandService,
             ClusterCreateProperties properties,
             Clock clock) {
@@ -49,6 +53,7 @@ public class ClusterCreateCommandService {
         this.preflightService = preflightService;
         this.clusterRepository = clusterRepository;
         this.resourceRepository = resourceRepository;
+        this.taskRepository = taskRepository;
         this.taskCommandService = taskCommandService;
         this.properties = properties;
         this.clock = clock;
@@ -57,6 +62,10 @@ public class ClusterCreateCommandService {
     @Transactional
     public ClusterCreateResponse create(CreateClusterRequest request) {
         ClusterCreateCommand command = toCommand(request);
+        Optional<Cluster> activeCluster = clusterRepository.findActiveByName(command.namespace(), command.name());
+        if (activeCluster.isPresent()) {
+            return resolveActiveClusterSubmission(activeCluster.orElseThrow());
+        }
         ClusterCreatePlan plan = planner.createPlan(command);
         ClusterCreatePreflightResult preflight = preflightService.preflight(command);
         if (preflight.status() != ClusterCreatePreflightStatus.PASSED) {
@@ -78,6 +87,18 @@ public class ClusterCreateCommandService {
         } catch (DataIntegrityViolationException exception) {
             throw new BusinessException(ApiErrorCode.CLUSTER_NAME_CONFLICT);
         }
+    }
+
+    private ClusterCreateResponse resolveActiveClusterSubmission(Cluster activeCluster) {
+        Optional<OperationTask> activeTask = taskRepository.findActiveByClusterId(activeCluster.id());
+        if (activeTask.isEmpty()) {
+            throw new BusinessException(ApiErrorCode.CLUSTER_NAME_CONFLICT);
+        }
+        OperationTask task = activeTask.orElseThrow();
+        if (task.type() != OperationTaskType.CREATE) {
+            throw new BusinessException(ApiErrorCode.ACTIVE_TASK_CONFLICT);
+        }
+        return new ClusterCreateResponse(activeCluster.id(), task.id(), task.status().name());
     }
 
     private ClusterCreateCommand toCommand(CreateClusterRequest request) {

@@ -15,6 +15,7 @@ import com.bsgai.clickhouseops.model.task.OperationTaskStatus;
 import com.bsgai.clickhouseops.model.task.OperationTaskType;
 import com.bsgai.clickhouseops.repository.cluster.ClusterRepository;
 import com.bsgai.clickhouseops.repository.resource.ClusterResourceRepository;
+import com.bsgai.clickhouseops.repository.task.OperationTaskRepository;
 import com.bsgai.clickhouseops.service.task.TaskCommandService;
 import com.bsgai.clickhouseops.task.TaskStepPlan;
 import java.time.Clock;
@@ -40,6 +41,7 @@ class ClusterCreateCommandServiceContractTest {
     private final FakeClusterRepository clusterRepository = new FakeClusterRepository();
     private final FakeResourceRepository resourceRepository = new FakeResourceRepository();
     private final FakePreflightService preflightService = new FakePreflightService();
+    private final FakeTaskRepository taskRepository = new FakeTaskRepository();
     private final FakeTaskCommandService taskCommandService = new FakeTaskCommandService();
     private final ClusterCreateProperties properties = properties();
     private final ClusterCreateCommandService service = new ClusterCreateCommandService(
@@ -47,6 +49,7 @@ class ClusterCreateCommandServiceContractTest {
             preflightService,
             clusterRepository,
             resourceRepository,
+            taskRepository,
             taskCommandService,
             properties,
             CLOCK);
@@ -125,6 +128,38 @@ class ClusterCreateCommandServiceContractTest {
         assertThat(taskCommandService.lastParams).isNull();
     }
 
+    @Test
+    void duplicateActiveCreateReturnsExistingTaskWithoutPreflightOrWrites() {
+        clusterRepository.activeByName = Optional.of(activeCluster("cluster-existing", ClusterLifecyclePhase.CREATING));
+        taskRepository.activeByClusterId = Optional.of(activeTask("task-existing", "cluster-existing", OperationTaskType.CREATE));
+
+        ClusterCreateResponse response = service.create(request(true));
+
+        assertThat(response).isEqualTo(new ClusterCreateResponse("cluster-existing", "task-existing", "PENDING"));
+        assertThat(preflightService.calls).isZero();
+        assertThat(clusterRepository.inserted).isEmpty();
+        assertThat(resourceRepository.inserted).isEmpty();
+        assertThat(taskCommandService.lastParams).isNull();
+    }
+
+    @Test
+    void activeClusterWithDifferentActiveTaskReturnsActiveTaskConflict() {
+        clusterRepository.activeByName = Optional.of(activeCluster("cluster-existing", ClusterLifecyclePhase.CREATING));
+        taskRepository.activeByClusterId = Optional.of(activeTask(
+                "task-delete",
+                "cluster-existing",
+                OperationTaskType.DELETE));
+
+        assertThatThrownBy(() -> service.create(request(true)))
+                .isInstanceOfSatisfying(BusinessException.class, exception ->
+                        assertThat(exception.errorCode()).isEqualTo(ApiErrorCode.ACTIVE_TASK_CONFLICT));
+
+        assertThat(preflightService.calls).isZero();
+        assertThat(clusterRepository.inserted).isEmpty();
+        assertThat(resourceRepository.inserted).isEmpty();
+        assertThat(taskCommandService.lastParams).isNull();
+    }
+
     private static ClusterCreateProperties properties() {
         ClusterCreateProperties properties = new ClusterCreateProperties();
         properties.setTaskTimeout(Duration.ofMinutes(60));
@@ -144,6 +179,39 @@ class ClusterCreateCommandServiceContractTest {
                 monitoringEnabled);
     }
 
+    private static Cluster activeCluster(String id, ClusterLifecyclePhase phase) {
+        return new Cluster(
+                id,
+                "ch-prod",
+                "analytics",
+                "26.3.9.8",
+                2,
+                3,
+                "500m",
+                "2Gi",
+                "100Gi",
+                "standard",
+                true,
+                phase,
+                LocalDateTime.of(2026, 6, 5, 20, 0),
+                LocalDateTime.of(2026, 6, 5, 20, 0),
+                null);
+    }
+
+    private static OperationTask activeTask(String id, String clusterId, OperationTaskType type) {
+        return new OperationTask(
+                id,
+                clusterId,
+                type,
+                OperationTaskStatus.PENDING,
+                null,
+                JSON.objectNode(),
+                LocalDateTime.of(2026, 6, 5, 21, 0),
+                null,
+                null,
+                LocalDateTime.of(2026, 6, 5, 20, 0));
+    }
+
     private static final class FakeClusterRepository extends ClusterRepository {
         private final List<Cluster> inserted = new ArrayList<>();
         private RuntimeException insertFailure;
@@ -153,12 +221,19 @@ class ClusterCreateCommandServiceContractTest {
         }
 
         @Override
+        public Optional<Cluster> findActiveByName(String namespace, String name) {
+            return activeByName;
+        }
+
+        @Override
         public void insert(Cluster cluster) {
             if (insertFailure != null) {
                 throw insertFailure;
             }
             inserted.add(cluster);
         }
+
+        private Optional<Cluster> activeByName = Optional.empty();
     }
 
     private static final class FakeResourceRepository extends ClusterResourceRepository {
@@ -176,6 +251,7 @@ class ClusterCreateCommandServiceContractTest {
 
     private static final class FakePreflightService extends ClusterCreatePreflightService {
         private ClusterCreatePreflightResult result = ClusterCreatePreflightResult.passed();
+        private int calls;
 
         private FakePreflightService() {
             super(null, null, null);
@@ -183,7 +259,21 @@ class ClusterCreateCommandServiceContractTest {
 
         @Override
         public ClusterCreatePreflightResult preflight(ClusterCreateCommand command) {
+            calls++;
             return result;
+        }
+    }
+
+    private static final class FakeTaskRepository extends OperationTaskRepository {
+        private Optional<OperationTask> activeByClusterId = Optional.empty();
+
+        private FakeTaskRepository() {
+            super(null, null);
+        }
+
+        @Override
+        public Optional<OperationTask> findActiveByClusterId(String clusterId) {
+            return activeByClusterId;
         }
     }
 

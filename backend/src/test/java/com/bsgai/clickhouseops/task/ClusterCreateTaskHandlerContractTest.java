@@ -244,7 +244,7 @@ class ClusterCreateTaskHandlerContractTest {
                 .isInstanceOf(ExternalSystemException.class);
 
         assertThat(serializedStepFailures())
-                .contains("External system call failed with redacted detail.")
+                .contains("Task failed")
                 .doesNotContain("jdbc:clickhouse")
                 .doesNotContain("SELECT");
     }

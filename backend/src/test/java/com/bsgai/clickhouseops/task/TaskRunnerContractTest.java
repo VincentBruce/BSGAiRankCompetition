@@ -90,6 +90,26 @@ class TaskRunnerContractTest {
     }
 
     @Test
+    void failureReasonRedactsJdbcUrlsAndSqlText() {
+        OperationTask task = task("task-sensitive-failed", OperationTaskStatus.PENDING, NOW.plusMinutes(5));
+        taskRepository.claimableTask = task;
+        stepRepository.stepsByTask.put(task.id(), List.of(step("step-sensitive", task.id(), 1, "VERIFY")));
+
+        TaskRunner runner = runner(context -> {
+            context.startStep("VERIFY");
+            throw new IllegalStateException(
+                    "failed jdbc:clickhouse://clickhouse-0.service.ns.svc.cluster.local:8123/default while executing SQL [SELECT 1]");
+        });
+        runner.pollOnce();
+
+        assertThat(taskRepository.task(task.id()).failureReason())
+                .doesNotContain("jdbc:clickhouse")
+                .doesNotContain("clickhouse-0.service")
+                .doesNotContain("SELECT 1")
+                .isEqualTo(TaskFailureSanitizer.GENERIC_FAILURE_REASON);
+    }
+
+    @Test
     void timeoutSweepRunsBeforeClaimAndCollectsExpiredPendingTask() {
         OperationTask expired = task("task-expired", OperationTaskStatus.PENDING, NOW.minusSeconds(1));
         taskRepository.activeTasks.add(expired);

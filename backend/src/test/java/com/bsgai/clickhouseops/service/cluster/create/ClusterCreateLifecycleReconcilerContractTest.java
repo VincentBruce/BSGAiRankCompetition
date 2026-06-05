@@ -58,6 +58,18 @@ class ClusterCreateLifecycleReconcilerContractTest {
     }
 
     @Test
+    void startupReconcileRunsAfterTaskRuntimeStartupGateIsOpen() {
+        startupGate.markReconciled();
+        clusterRepository.creating.add(cluster("cluster-startup", ClusterLifecyclePhase.CREATING));
+        taskRepository.latestByCluster.put("cluster-startup", task("task-startup", "cluster-startup", OperationTaskStatus.FAILED));
+
+        reconciler.reconcileOnStartup();
+
+        assertThat(clusterRepository.lifecycleUpdates)
+                .containsExactly("cluster-startup:CREATING->CREATE_FAILED");
+    }
+
+    @Test
     void activeCreateTasksAndClustersOutsideCreatingAreNotCollected() {
         startupGate.markReconciled();
         clusterRepository.creating.add(cluster("cluster-pending", ClusterLifecyclePhase.CREATING));

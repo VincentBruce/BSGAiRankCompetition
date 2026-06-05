@@ -15,6 +15,9 @@ final class TaskFailureSanitizer {
     private static final List<String> SENSITIVE_MARKERS =
             List.of("password", "secret", "token", "apikey", "api_key", "kubeconfig");
     private static final Pattern STACK_FRAME = Pattern.compile("(?m)^\\s*at [\\w.$]+\\(.+\\)$");
+    private static final Pattern JDBC_URL = Pattern.compile("(?i)jdbc:[a-z0-9:_-]+://\\S+");
+    private static final Pattern SQL_FRAGMENT =
+            Pattern.compile("(?is)(\\bSQL\\b\\s*\\[[^]]*]|\\b(select|insert|update|delete|create|alter|drop|with)\\b\\s+.+)");
 
     private TaskFailureSanitizer() {
     }
@@ -32,7 +35,10 @@ final class TaskFailureSanitizer {
         }
         String trimmed = raw.strip();
         String lower = trimmed.toLowerCase(Locale.ROOT);
-        if (SENSITIVE_MARKERS.stream().anyMatch(lower::contains) || STACK_FRAME.matcher(trimmed).find()) {
+        if (SENSITIVE_MARKERS.stream().anyMatch(lower::contains)
+                || STACK_FRAME.matcher(trimmed).find()
+                || JDBC_URL.matcher(trimmed).find()
+                || SQL_FRAGMENT.matcher(trimmed).find()) {
             return GENERIC_FAILURE_REASON;
         }
         return trimmed.length() > MAX_LENGTH ? trimmed.substring(0, MAX_LENGTH) : trimmed;

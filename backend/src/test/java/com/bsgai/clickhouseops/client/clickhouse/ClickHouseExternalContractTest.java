@@ -57,4 +57,18 @@ class ClickHouseExternalContractTest {
                 .containsEntry("connection_timeout", "5000")
                 .containsEntry("socket_timeout", "30000");
     }
+
+    @Test
+    void connectionTargetToStringDoesNotExposeJdbcUrlOrCredential() {
+        ClickHouseConnectionTarget target = new ClickHouseConnectionTarget(
+                "jdbc:clickhouse://clickhouse-0.service.ns.svc.cluster.local:8123/default",
+                "admin",
+                "generated-password-value");
+
+        assertThat(target.toString())
+                .contains("jdbcUrl=<redacted>")
+                .contains("credential=<redacted>")
+                .doesNotContain("clickhouse-0.service")
+                .doesNotContain("generated-password-value");
+    }
 }

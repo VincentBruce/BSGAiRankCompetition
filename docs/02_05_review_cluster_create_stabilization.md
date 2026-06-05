@@ -1,7 +1,7 @@
 # PHASE 02.05 SPEC - 集群创建稳定化走查
 
-- Version: `v1.0`
-- Status: `confirmed`
+- Version: `v1.1`
+- Status: `implemented`
 - Depends on:
   - `docs/00_Master_Spec.md`
   - `docs/02_01_cluster_read_model.md`
@@ -10,6 +10,7 @@
   - `docs/02_04_a_cluster_create_planning_contract.md`
   - `docs/02_04_b_cluster_create_execution_contract.md`
 - Changelog:
+  - `v1.1` (2026-06-05, implemented): 完成创建链路稳定化走查；修复重复 CREATE 幂等、敏感输出、startup lifecycle 收口、residual 查询去重与 PVC fallback 命名一致性，默认门禁通过。
   - `v1.0` (2026-06-05, confirmed): 用户确认走查范围与验收口径，定稿为 02.04_B 完成后的创建链路稳定化 review phase。
   - `v0.2` (2026-06-05, draft): 补齐 review 依据、readiness 全 reader 一致性、重复提交幂等、复用错误码、mutation testing 口径与 staged scan 命令。
   - `v0.1` (2026-06-05, draft): 初版草案；定义 02.04_A / 02.04_B 完成后的创建链路代码走查、稳定化修复、门禁复核与交接边界。
@@ -369,6 +370,6 @@ Mutation testing:
 
 ## 9. Current Conclusion
 
-当前为 draft。
+当前为 implemented。
 
-本阶段将在 02.04_B 完成、合并并通过门禁后，对集群创建后端纵切做稳定化 review。它不新增能力，只确认创建链路可以作为后续删除、凭据、诊断、监控、重启、扩容 phase 的可靠基线。
+本阶段已完成 02.04_A / 02.04_B 之后的集群创建后端纵切稳定化 review。已修复 P1 与低风险 P2 问题；未新增产品能力、REST API、DB migration 或生产依赖。

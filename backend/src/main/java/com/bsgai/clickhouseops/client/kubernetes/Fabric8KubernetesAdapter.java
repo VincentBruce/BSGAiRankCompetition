@@ -222,11 +222,12 @@ public class Fabric8KubernetesAdapter implements KubernetesAdapter {
             List<KubernetesExistingResource> existing = new ArrayList<>();
             Set<String> seen = new HashSet<>();
             for (KubernetesResourceRef ref : resourceRefs) {
-                if (namespace.equals(ref.namespace()) && resourceClient().resourceExists(ref)) {
-                    String key = ref.apiVersion() + "|" + ref.kind() + "|" + ref.namespace() + "|" + ref.name();
-                    if (seen.add(key)) {
-                        existing.add(new KubernetesExistingResource(ref.kind(), ref.namespace(), ref.name()));
-                    }
+                String key = ref.apiVersion() + "|" + ref.kind() + "|" + ref.namespace() + "|" + ref.name();
+                if (!namespace.equals(ref.namespace()) || !seen.add(key)) {
+                    continue;
+                }
+                if (resourceClient().resourceExists(ref)) {
+                    existing.add(new KubernetesExistingResource(ref.kind(), ref.namespace(), ref.name()));
                 }
             }
             return existing;
@@ -945,7 +946,7 @@ public class Fabric8KubernetesAdapter implements KubernetesAdapter {
         for (KubernetesUnitSnapshot unit : units) {
             String component = unitComponents.get(unit.name());
             if (component != null) {
-                result.put("data-" + unit.name(), component);
+                result.put(unit.name() + "-data", component);
             }
         }
         return result;

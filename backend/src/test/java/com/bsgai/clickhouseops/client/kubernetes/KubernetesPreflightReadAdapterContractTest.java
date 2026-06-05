@@ -67,6 +67,8 @@ class KubernetesPreflightReadAdapterContractTest {
                         "Service:ch-prod-clickhouse-0-svc",
                         "ConfigMap:ch-prod-clickhouse-config-template",
                         "PodTemplate:ch-prod-clickhouse-podtemplate");
+        assertThat(resourceClient.resourceExistsCalls)
+                .containsOnlyOnce("v1|ConfigMap|analytics|ch-prod-clickhouse-config-template");
 
         resourceClient.podMonitorCrdExists = true;
         List<KubernetesExistingResource> withCrd = adapter.findExistingResources(NAMESPACE, preflightRefs());
@@ -112,6 +114,7 @@ class KubernetesPreflightReadAdapterContractTest {
     private static final class FakeKubernetesResourceClient implements KubernetesResourceClient {
         private final List<String> namespaces = new ArrayList<>();
         private final List<String> existingKeys = new ArrayList<>();
+        private final List<String> resourceExistsCalls = new ArrayList<>();
         private RuntimeException namespaceFailure;
         private RuntimeException resourceFailure;
         private boolean podMonitorCrdExists;
@@ -129,6 +132,7 @@ class KubernetesPreflightReadAdapterContractTest {
             if (resourceFailure != null) {
                 throw resourceFailure;
             }
+            resourceExistsCalls.add(ref.apiVersion() + "|" + ref.kind() + "|" + ref.namespace() + "|" + ref.name());
             if ("PodMonitor".equals(ref.kind()) && !podMonitorCrdExists) {
                 return false;
             }

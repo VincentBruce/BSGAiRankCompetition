@@ -111,7 +111,7 @@ class KubernetesClusterReadAdapterContractTest {
                         ownerRefs("UnitSet", "ch-a-keeper"))));
         resourceClient.pods.add(pod("ch-a-keeper-0", Map.of(), ownerRefs("Unit", "ch-a-keeper-0"), false, 0));
         resourceClient.services.add(service("ch-a-keeper", Map.of(), ownerRefs("UnitSet", "ch-a-keeper")));
-        resourceClient.pvcs.add(pvc("data-ch-a-keeper-0", Map.of(), "Pending"));
+        resourceClient.pvcs.add(pvc("ch-a-keeper-0-data", Map.of(), "Pending"));
         resourceClient.pvcs.add(pvc("orphan-pvc", Map.of(), "Bound"));
 
         KubernetesClusterResourcesSnapshot snapshot = adapter.readResources(CLUSTER, List.of(keeperRef));
@@ -119,7 +119,7 @@ class KubernetesClusterReadAdapterContractTest {
         assertThat(snapshot.units()).singleElement().satisfies(unit -> assertThat(unit.component()).isEqualTo("KEEPER"));
         assertThat(snapshot.pods()).singleElement().satisfies(pod -> assertThat(pod.component()).isEqualTo("KEEPER"));
         assertThat(snapshot.services()).singleElement().satisfies(service -> assertThat(service.component()).isEqualTo("KEEPER"));
-        assertThat(snapshot.pvcs()).singleElement().satisfies(pvc -> assertThat(pvc.name()).isEqualTo("data-ch-a-keeper-0"));
+        assertThat(snapshot.pvcs()).singleElement().satisfies(pvc -> assertThat(pvc.name()).isEqualTo("ch-a-keeper-0-data"));
         assertThat(snapshot.unattributedPvcCount()).isEqualTo(1);
     }
 
