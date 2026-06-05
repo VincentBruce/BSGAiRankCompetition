@@ -210,6 +210,31 @@ class CredentialResetTaskHandlerContractTest {
     }
 
     @Test
+    void unexpectedVerifyRuntimeFailureStillMarksOutOfSyncAfterSecretWasWritten() {
+        sqlExecutor.queryFailure = new IllegalArgumentException(
+                "driver leaked password=runtime-password jdbc:clickhouse://admin:raw@host/default");
+
+        assertThatThrownBy(() -> handler.execute(context(task("task-verify-runtime-fail"))))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("VERIFY_FAILED");
+
+        assertThat(kubernetesAdapter.calls)
+                .containsExactly("readSecret:ch-a-credentials", "applySecret:ch-a-credentials");
+        assertThat(credentialRepository.transitions)
+                .containsExactly("ACTIVE->RESETTING", "RESETTING->OUT_OF_SYNC");
+        assertThat(auditRepository.logs)
+                .extracting(CredentialAuditLog::action, CredentialAuditLog::result, CredentialAuditLog::message)
+                .containsExactly(org.assertj.core.groups.Tuple.tuple(
+                        CredentialAuditAction.RESET_OUT_OF_SYNC,
+                        CredentialAuditResult.FAILED,
+                        "VERIFY_FAILED"));
+        assertThat(serializedSteps())
+                .doesNotContain("runtime-password")
+                .doesNotContain("jdbc:clickhouse://")
+                .doesNotContain("admin:raw");
+    }
+
+    @Test
     void lifecycleReconcilerMovesOrphanResettingCredentialToOutOfSyncAfterOrphanTasksAreClosed() {
         credentialRepository.resettingCredentials = List.of(credential(CredentialStatus.RESETTING));
         taskRepository.activeByClusterId = Optional.empty();
@@ -454,6 +479,7 @@ class CredentialResetTaskHandlerContractTest {
     private static final class FakeClickHouseSqlExecutor implements ClickHouseSqlExecutor {
         private final List<String> calls = new ArrayList<>();
         private RuntimeException updateFailure;
+        private RuntimeException queryFailure;
         private int failUpdateAtCall = -1;
         private int failQueryAtCall = -1;
         private boolean failRollback;
@@ -464,6 +490,9 @@ class CredentialResetTaskHandlerContractTest {
         public List<ClickHouseRow> query(ClickHouseConnectionTarget target, String requestText) {
             queryCalls++;
             calls.add("query:" + target.credential() + ":" + normalize(requestText));
+            if (queryFailure != null) {
+                throw queryFailure;
+            }
             if (queryCalls == failQueryAtCall) {
                 throw ExternalSystemException.of(ExternalSystem.CLICKHOUSE, ExternalErrorType.UNKNOWN, "verify failed");
             }

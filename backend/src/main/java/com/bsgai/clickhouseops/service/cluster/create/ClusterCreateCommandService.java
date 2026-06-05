@@ -23,7 +23,6 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.dao.DataIntegrityViolationException;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.JsonNode;
@@ -45,7 +44,6 @@ public class ClusterCreateCommandService {
     private final ClusterCreateProperties properties;
     private final Clock clock;
 
-    @Autowired
     public ClusterCreateCommandService(
             ClusterCreatePlanner planner,
             ClusterCreatePreflightService preflightService,
@@ -67,27 +65,6 @@ public class ClusterCreateCommandService {
         this.clock = clock;
     }
 
-    public ClusterCreateCommandService(
-            ClusterCreatePlanner planner,
-            ClusterCreatePreflightService preflightService,
-            ClusterRepository clusterRepository,
-            ClusterResourceRepository resourceRepository,
-            OperationTaskRepository taskRepository,
-            TaskCommandService taskCommandService,
-            ClusterCreateProperties properties,
-            Clock clock) {
-        this(
-                planner,
-                preflightService,
-                clusterRepository,
-                null,
-                resourceRepository,
-                taskRepository,
-                taskCommandService,
-                properties,
-                clock);
-    }
-
     @Transactional
     public ClusterCreateResponse create(CreateClusterRequest request) {
         ClusterCreateCommand command = toCommand(request);
@@ -103,9 +80,7 @@ public class ClusterCreateCommandService {
         try {
             LocalDateTime now = LocalDateTime.now(clock);
             clusterRepository.insert(cluster(plan, command, now));
-            if (credentialRepository != null) {
-                credentialRepository.insert(credential(plan, now));
-            }
+            credentialRepository.insert(credential(plan, now));
             for (ClusterCreateResourceRef ref : plan.plannedResourceRefs()) {
                 resourceRepository.insert(resource(plan.clusterId(), ref, now));
             }

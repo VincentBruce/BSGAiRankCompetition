@@ -1,9 +1,7 @@
 package com.bsgai.clickhouseops.service.credential;
 
-import com.bsgai.clickhouseops.client.clickhouse.ClickHouseConnectionTarget;
 import com.bsgai.clickhouseops.model.cluster.Cluster;
 import com.bsgai.clickhouseops.model.credential.Credential;
-import com.bsgai.clickhouseops.service.cluster.create.ClusterCreateProperties;
 import com.bsgai.clickhouseops.task.TaskStepPlan;
 import java.util.List;
 import org.springframework.stereotype.Component;
@@ -15,12 +13,6 @@ import tools.jackson.databind.node.ObjectNode;
 public class CredentialResetPlanner {
 
     private static final JsonNodeFactory JSON = JsonNodeFactory.instance;
-
-    private final ClusterCreateProperties properties;
-
-    public CredentialResetPlanner(ClusterCreateProperties properties) {
-        this.properties = properties;
-    }
 
     public List<TaskStepPlan> taskSteps() {
         return List.of(
@@ -43,21 +35,5 @@ public class CredentialResetPlanner {
         params.put("credentialSecretKey", credential.secretKey());
         params.put("replicas", cluster.chReplicas());
         return params;
-    }
-
-    ClickHouseConnectionTarget connectionTarget(
-            String clusterName,
-            String namespace,
-            int replicaIndex,
-            String username,
-            String credential) {
-        String unitSetName = clusterName + "-clickhouse";
-        String unitName = unitSetName + "-" + replicaIndex;
-        String headlessService = unitSetName + "-headless-svc";
-        String jdbcUrl = properties.getJdbcUrlTemplate()
-                .replace("{unitName}", unitName)
-                .replace("{headlessService}", headlessService)
-                .replace("{namespace}", namespace);
-        return new ClickHouseConnectionTarget(jdbcUrl, username, credential);
     }
 }

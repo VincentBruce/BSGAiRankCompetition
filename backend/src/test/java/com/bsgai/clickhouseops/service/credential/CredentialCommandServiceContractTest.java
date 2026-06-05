@@ -33,7 +33,6 @@ import com.bsgai.clickhouseops.repository.cluster.ClusterRepository;
 import com.bsgai.clickhouseops.repository.credential.CredentialAuditLogRepository;
 import com.bsgai.clickhouseops.repository.credential.CredentialRepository;
 import com.bsgai.clickhouseops.repository.task.OperationTaskRepository;
-import com.bsgai.clickhouseops.service.cluster.create.ClusterCreateProperties;
 import com.bsgai.clickhouseops.service.task.TaskCommandService;
 import com.bsgai.clickhouseops.task.TaskStepPlan;
 import java.time.Clock;
@@ -69,7 +68,7 @@ class CredentialCommandServiceContractTest {
             taskRepository,
             taskCommandService,
             kubernetesAdapter,
-            new CredentialResetPlanner(clusterCreateProperties()),
+            new CredentialResetPlanner(),
             CLOCK);
 
     @Test
@@ -233,12 +232,6 @@ class CredentialCommandServiceContractTest {
                         CredentialAuditAction.RESET_REQUESTED,
                         CredentialAuditResult.FAILED,
                         "ACTIVE_TASK_CONFLICT"));
-    }
-
-    private ClusterCreateProperties clusterCreateProperties() {
-        ClusterCreateProperties properties = new ClusterCreateProperties();
-        properties.setJdbcUrlTemplate("jdbc:clickhouse://{unitName}.{headlessService}.{namespace}:8123/default");
-        return properties;
     }
 
     private Cluster cluster(ClusterLifecyclePhase phase) {

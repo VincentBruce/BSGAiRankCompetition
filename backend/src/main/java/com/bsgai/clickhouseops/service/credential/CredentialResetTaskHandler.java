@@ -1,7 +1,6 @@
 package com.bsgai.clickhouseops.service.credential;
 
 import com.bsgai.clickhouseops.client.clickhouse.ClickHouseConnectionTarget;
-import com.bsgai.clickhouseops.client.clickhouse.ClickHouseExceptionMapper;
 import com.bsgai.clickhouseops.client.clickhouse.ClickHouseSqlExecutor;
 import com.bsgai.clickhouseops.client.common.ExternalErrorType;
 import com.bsgai.clickhouseops.client.common.ExternalSystemException;
@@ -238,7 +237,7 @@ public class CredentialResetTaskHandler implements TaskHandler {
                 } catch (ExternalSystemException exception) {
                     failOutOfSync(credential, "VERIFY_FAILED", auditState);
                 } catch (RuntimeException exception) {
-                    throw ClickHouseExceptionMapper.map(exception);
+                    failOutOfSync(credential, "VERIFY_FAILED", auditState);
                 }
             }
             ObjectNode result = JSON.objectNode();

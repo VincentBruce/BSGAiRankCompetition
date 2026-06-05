@@ -425,7 +425,7 @@ class ClusterControllerContractTest {
         private CreateClusterRequest lastRequest;
 
         FakeClusterCreateCommandService() {
-            super(null, null, null, null, null, null, null, null);
+            super(null, null, null, null, null, null, null, null, null);
         }
 
         @Override
