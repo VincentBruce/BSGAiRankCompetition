@@ -1,6 +1,6 @@
 # PHASE 02.04_A SPEC - 集群创建计划契约
 
-- Version: `v0.7`
+- Version: `v0.8`
 - Status: `confirmed`
 - Depends on:
   - `docs/01_03_persistence_foundation.md`
@@ -27,6 +27,7 @@
   - `v0.5` (2026-06-05, draft): 回填凭据引导验证结论 `BLOCKED`；02.04_A 继续保持 draft，等待 runtime 证据补齐或 sealed decision 被用户重开。
   - `v0.6` (2026-06-05, draft): 按 reference 源码复盘修正阻断原因；记录候选 `CONFIG_INJECTION` 路径，但因缺 runtime evidence 继续保持 draft。
   - `v0.7` (2026-06-05, confirmed): 回填 runtime smoke test 结论 `CONFIG_INJECTION`；锁定预创建 credential Secret 与 ClickHouse config-template 的计划边界，允许进入实现。
+  - `v0.8` (2026-06-05, confirmed): 补齐 package namespace 与 unit-agent AES Secret 契约；将 config-template 等集群级辅助资源 component 收敛为 `cluster`，避免越过 01.03 component 枚举。
 
 ---
 
@@ -38,7 +39,7 @@ Phase 02.04_A 的目标是交付创建集群前的确定性计划层。
 
 1. 创建请求内部模型与校验；
 2. ClickHouse / Keeper UnitSet apply request 构造；
-3. 初始凭据 Secret 引用、密码 generator 边界与 ClickHouse config-template reference；
+3. 初始凭据 Secret 引用、unit-agent AES Secret 引用、密码 generator 边界与 ClickHouse config-template reference；
 4. 创建前 DB / Kubernetes preflight；
 5. 创建任务 step plan 模板；
 6. 计划层契约测试。
@@ -55,6 +56,7 @@ Phase 02.04_A 的目标是交付创建集群前的确定性计划层。
 - 新增 cluster create internal command / plan 类型。
 - 新增 UnitSet manifest builder。
 - 新增 Credential Secret reference builder。
+- 新增 Unit-agent AES Secret reference builder。
 - 新增 ClickHouse config-template reference builder。
 - 新增初始密码 generator。
 - 新增 create preflight service。
@@ -170,6 +172,7 @@ For `name = ch-prod`:
 | `keeperUnitSetName` | `ch-prod-keeper` |
 | `clickHouseUnitSetName` | `ch-prod-clickhouse` |
 | `credentialSecretName` | `ch-prod-credentials` |
+| `unitAgentAesSecretName` | `ch-prod-agent-aes` |
 | `keeperServiceNameForClickHouse` | `ch-prod-keeper` |
 
 Rules:
@@ -236,11 +239,15 @@ Fields:
 | `spec.emptyDir[0].size` | `1Gi` |
 | `spec.emptyDir[0].mountPath` | `/var/log/clickhouse-keeper` |
 | `spec.unitService.type` | `ClusterIP` |
+| `spec.env[AES_SECRET_KEY].valueFrom.secretKeyRef.name` | `{clusterName}-agent-aes` |
+| `spec.env[AES_SECRET_KEY].valueFrom.secretKeyRef.key` | `AES_SECRET_KEY` |
 
 Rules:
 
 - Keeper storageClass 与 ClickHouse storageClass 保持一致；为空时不写。
 - `log` emptyDir 必须存在，用于满足 package template 的 `LOG_MOUNT`。
+- 必须通过 `AES_SECRET_KEY` env 引用 `{clusterName}-agent-aes`。
+- `{clusterName}-agent-aes` Secret 必须先于 Keeper UnitSet apply。
 - 本阶段不暴露 Keeper CPU / Memory / Disk 配置入口。
 
 ### 4.3 ClickHouse UnitSet spec
@@ -267,12 +274,16 @@ Fields:
 | `spec.emptyDir[0].size` | `1Gi` |
 | `spec.emptyDir[0].mountPath` | `/var/log/clickhouse` |
 | `spec.unitService.type` | `ClusterIP` |
+| `spec.env[AES_SECRET_KEY].valueFrom.secretKeyRef.name` | `{clusterName}-agent-aes` |
+| `spec.env[AES_SECRET_KEY].valueFrom.secretKeyRef.key` | `AES_SECRET_KEY` |
 
 Rules:
 
 - 当前数据模型只有一组 CPU / Memory 字段，requests 与 limits 写同值。
 - `storageClass` 非空时写入 `spec.storage[0].storageClassName`。
 - `log` emptyDir 必须存在，用于满足 package template 的 `LOG_MOUNT`。
+- 必须通过 `AES_SECRET_KEY` env 引用 `{clusterName}-agent-aes`。
+- `{clusterName}-agent-aes` Secret 必须先于 ClickHouse UnitSet apply。
 - `monitoringEnabled` 为 `true` 时写入 `spec.podMonitor.enable=true`，不写 endpoints。
 - `monitoringEnabled` 为 `false` 时不写 `spec.podMonitor`。
 - 缺少 PodMonitor CRD 不在本阶段处理，由 02.04_B 在执行阶段接管。
@@ -309,12 +320,18 @@ Rules:
 
 - Credential Secret name 固定为 `{clusterName}-credentials`。
 - Credential Secret component 固定为 `cluster`。
+- Unit-agent AES Secret name 固定为 `{clusterName}-agent-aes`。
+- Unit-agent AES Secret component 固定为 `cluster`。
 - 初始密码 generator 允许在本阶段实现，但只返回执行期内存值，不进入 plan / task params / DB。
 - 密码长度固定 `32`。
 - 密码字符集固定为 `A-Z a-z 0-9 _ -`。
 - 密码不得进入 plan、`toString`、日志、异常、task params、step result、DB。
+- Unit-agent AES key 不是 ClickHouse admin password，但仍是敏感数据。
+- Unit-agent AES key 长度固定 `32`，格式为 hex string。
+- Unit-agent AES key 不得进入 plan、`toString`、日志、异常、task params、step result、DB 或 API。
 - 提交计划、task params、planned steps 不得包含密码。
 - 本阶段不得构造含 `data.password` 的 Secret apply request。
+- 本阶段不得构造含 `data.AES_SECRET_KEY` 的 Secret apply request。
 - 本阶段不得定义 ClickHouse SQL target 或 SQL text。
 - 本阶段必须定义不含密码的 config-template ConfigMap reference 与 step code；模板转换细节只允许描述结构，不得在计划或日志中包含 password / hash。
 
@@ -342,10 +359,39 @@ Rules:
 
 - 该 reference 只描述 Secret metadata。
 - Secret data key 固定为 `password`。
-- Secret 必须在 ClickHouse config-template ConfigMap 与 ClickHouse UnitSet apply 前写入。
+- Credential Secret 必须在 ClickHouse config-template ConfigMap 与 ClickHouse UnitSet apply 前写入。
 - 密码本身仍只能存在于该 K8s Secret。
 
-### 5.4 ClickHouse config-template reference
+### 5.4 Unit-agent AES Secret reference
+
+Fields:
+
+| Field | Value |
+| --- | --- |
+| `namespace` | command namespace |
+| `name` | `{clusterName}-agent-aes` |
+| `component` | `cluster` |
+| `type` | `Opaque` |
+
+Labels:
+
+```text
+app.kubernetes.io/managed-by=clickhouse-ops
+clickhouse-ops.upm.io/cluster-id={clusterId}
+clickhouse-ops.upm.io/cluster-name={clusterName}
+clickhouse-ops.upm.io/component=cluster
+```
+
+Rules:
+
+- 该 reference 只描述 Secret metadata。
+- Secret data key 固定为 `AES_SECRET_KEY`。
+- Secret value 由 02.04_B handler 执行期生成。
+- Secret value 长度固定 `32`，格式为 hex string。
+- Secret 必须在 Keeper UnitSet 与 ClickHouse UnitSet apply 前写入。
+- Secret value 不得进入 plan、task params、step result、failureReason、日志、DB 或 API。
+
+### 5.5 ClickHouse config-template reference
 
 Fields:
 
@@ -353,12 +399,14 @@ Fields:
 | --- | --- |
 | `namespace` | command namespace |
 | `name` | `{clusterName}-clickhouse-config-template` |
-| `component` | `clickhouse-config-template` |
+| `component` | `cluster` |
+| `source package namespace` | 02.04_B typed property `clickhouse-ops.cluster-create.package-namespace` |
 | `annotation kubectl.kubernetes.io/default-container-version` | `26.3.9.8` |
 
 Transform contract:
 
-- Source template must be read at execution time from the installed package config-template in the manager namespace.
+- Source template must be read at execution time from `{packageNamespace}/clickhouse-26.3.9.8-config-template`.
+- `packageNamespace` default is `upm-system` and is owned by 02.04_B typed properties.
 - Replace the `<users>` block:
   - `default` user: loopback-only networks, `no_password`, `access_management=1`.
   - `admin` user: remote network allowed, `password_sha256_hex` rendered from the credential Secret by `secretRead` + `sha256sum`, `access_management=1`.
@@ -422,7 +470,7 @@ findExistingResources(namespace, resourceRefs)
 | Kind | Name rule |
 | --- | --- |
 | `UnitSet` | `{clusterName}-keeper`, `{clusterName}-clickhouse` |
-| `Secret` | `{clusterName}-credentials` |
+| `Secret` | `{clusterName}-credentials`, `{clusterName}-agent-aes` |
 | `Unit` | `{unitSetName}-{ordinal}` |
 | `Pod` | `{unitSetName}-{ordinal}` |
 | `PersistentVolumeClaim` | `{unitSetName}-{ordinal}-data` |
@@ -475,6 +523,8 @@ keeperReplicas
 keeperUnitSetApplyRequest
 clickHouseUnitSetApplyRequest
 credentialSecretRef
+unitAgentAesSecretRef
+clickHouseConfigTemplateRef
 plannedResourceRefs
 taskStepPlan
 ```
@@ -486,7 +536,8 @@ taskStepPlan
 | `UnitSet` | `keeper` | `{clusterName}-keeper` |
 | `UnitSet` | `clickhouse` | `{clusterName}-clickhouse` |
 | `Secret` | `cluster` | `{clusterName}-credentials` |
-| `ConfigMap` | `clickhouse-config-template` | `{clusterName}-clickhouse-config-template` |
+| `Secret` | `cluster` | `{clusterName}-agent-aes` |
+| `ConfigMap` | `cluster` | `{clusterName}-clickhouse-config-template` |
 
 Rules:
 
@@ -494,7 +545,8 @@ Rules:
 - `plannedResourceRefs` 用于 02.04_B 写入 `cluster_resources`。
 - 提交计划不得包含密码。
 - credential Secret reference 不得包含密码。
-- `clickhouse-config-template` plannedResourceRef 是 `CONFIG_INJECTION` 的必需顶层资源。
+- unit-agent AES Secret reference 不得包含 Secret value。
+- ClickHouse config-template plannedResourceRef 是 `CONFIG_INJECTION` 的必需顶层资源。
 
 ---
 
@@ -506,9 +558,9 @@ Step codes:
 
 | Seq | Step code | Target |
 | --- | --- | --- |
-| 1 | `CREATE_KEEPER_UNITSET` | `unitset:{clusterName}-keeper` |
-| 2 | `WAIT_KEEPER_READY` | `unitset:{clusterName}-keeper` |
-| 3 | `WRITE_CREDENTIAL_SECRET` | `secret:{clusterName}-credentials` |
+| 1 | `WRITE_RUNTIME_SECRETS` | `secret:{clusterName}-credentials,secret:{clusterName}-agent-aes` |
+| 2 | `CREATE_KEEPER_UNITSET` | `unitset:{clusterName}-keeper` |
+| 3 | `WAIT_KEEPER_READY` | `unitset:{clusterName}-keeper` |
 | 4 | `APPLY_CLICKHOUSE_CONFIG_TEMPLATE` | `configmap:{clusterName}-clickhouse-config-template` |
 | 5 | `CREATE_CLICKHOUSE_UNITSET` | `unitset:{clusterName}-clickhouse` |
 | 6 | `WAIT_CLICKHOUSE_READY` | `unitset:{clusterName}-clickhouse` |
@@ -520,7 +572,8 @@ Rules:
 - Step code 是稳定机器键，不是展示文案。
 - 02.04_B 必须使用本阶段生成的 step plan。
 - 本阶段不定义 step result 内容。
-- `WRITE_CREDENTIAL_SECRET` 必须先于 `APPLY_CLICKHOUSE_CONFIG_TEMPLATE`。
+- `WRITE_RUNTIME_SECRETS` 必须先于 `CREATE_KEEPER_UNITSET`。
+- `WRITE_RUNTIME_SECRETS` 必须先于 `APPLY_CLICKHOUSE_CONFIG_TEMPLATE`。
 - `APPLY_CLICKHOUSE_CONFIG_TEMPLATE` 必须先于 `CREATE_CLICKHOUSE_UNITSET`。
 - `APPLY_INITIAL_CREDENTIAL_SQL` 不属于当前策略，不得生成。
 - `VERIFY_CLICKHOUSE_CREDENTIAL` 只记录脱敏认证结论，不记录 password、Secret data、JDBC credential、完整 JDBC URL 或完整连接串。
@@ -571,6 +624,7 @@ Repository 只允许复用既有 active cluster 查询；若现有查询方法�
 - `name` 长度 `40` 被拒绝，长度 `39` 可通过。
 - Keeper UnitSet spec 与 §4.2 一致。
 - ClickHouse UnitSet spec 与 §4.3 一致。
+- Keeper / ClickHouse UnitSet 均引用 `{clusterName}-agent-aes` 的 `AES_SECRET_KEY`。
 - ClickHouse Keeper annotation 写入 `{clusterName}-keeper`。
 - component source value 使用小写。
 - API 大写 enum 不进入 DB / K8s source value。
@@ -583,9 +637,14 @@ Repository 只允许复用既有 active cluster 查询；若现有查询方法�
 
 - password generator 长度、字符集、随机性。
 - Credential Secret reference metadata 与 labels 正确。
+- Unit-agent AES Secret reference metadata 与 labels 正确。
+- Unit-agent AES key generator 长度、hex 格式与随机性。
 - plan / reference / result 的 `toString` 不输出 password。
+- plan / reference / result 的 `toString` 不输出 `AES_SECRET_KEY` value。
 - 失败 message 不输出 password。
+- 失败 message 不输出 `AES_SECRET_KEY` value。
 - 本阶段不会构造含 `data.password` 的 Secret apply request。
+- 本阶段不会构造含 `data.AES_SECRET_KEY` 的 Secret apply request。
 
 ### 10.3 Preflight tests
 
@@ -633,13 +692,14 @@ Repository 只允许复用既有 active cluster 查询；若现有查询方法�
 - `clusters` 插入为 `CREATING`。
 - `cluster_resources` 写入。
 - Keeper / ClickHouse apply 执行。
-- Credential bootstrap gate 验证与最终凭据策略。
+- Runtime Secrets 写入。
+- ClickHouse config-template apply。
 - Keeper ready wait。
 - ClickHouse ready wait。
 - create success 后 lifecycle 更新为 `RUNNING`。
 - create failure 后 lifecycle 更新为 `CREATE_FAILED`。
 - 创建失败不自动回滚。
-- 初始凭据生效与 Secret 写入顺序由 02.04_B 在 gate 通过后锁定。
+- 初始凭据生效与 runtime Secrets 写入顺序由 02.04_B 执行。
 
 ---
 
@@ -647,4 +707,4 @@ Repository 只允许复用既有 active cluster 查询；若现有查询方法�
 
 本阶段只交付创建计划层。
 
-完成后，创建流程所需的命名、UnitSet manifest、Credential Secret reference、ClickHouse config-template reference、preflight、step plan 已可被测试锁定；真正的创建 API、任务执行、DB 写入、Kubernetes apply、ready wait、credential bootstrap 与 lifecycle 收口留给 02.04_B。
+完成后，创建流程所需的命名、UnitSet manifest、Credential Secret reference、unit-agent AES Secret reference、ClickHouse config-template reference、preflight、step plan 已可被测试锁定；真正的创建 API、任务执行、DB 写入、Kubernetes apply、runtime Secrets 写入、ready wait、credential bootstrap 与 lifecycle 收口留给 02.04_B。

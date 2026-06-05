@@ -1,6 +1,6 @@
 # PHASE 02.04_B SPEC - 集群创建执行契约
 
-- Version: `v0.7`
+- Version: `v0.8`
 - Status: `confirmed`
 - Depends on:
   - `docs/01_02_backend_contract_foundation.md`
@@ -23,6 +23,7 @@
   - `v0.5` (2026-06-05, draft): 回填凭据引导验证结论 `BLOCKED`；02.04_B 继续保持 draft，CREATE handler 不得实现 credential steps。
   - `v0.6` (2026-06-05, draft): 按 reference 源码复盘修正阻断原因；记录候选 `CONFIG_INJECTION` 路径，但因缺 runtime evidence 继续保持 draft。
   - `v0.7` (2026-06-05, confirmed): 回填 runtime smoke test 结论 `CONFIG_INJECTION`；锁定 Secret/config-template 前置执行顺序，允许进入实现。
+  - `v0.8` (2026-06-05, confirmed): 补齐 package namespace 与 unit-agent AES Secret 执行契约；调整 CREATE steps 为先写 runtime Secrets 再创建 UnitSet。
 
 ---
 
@@ -37,9 +38,10 @@ Phase 02.04_B 的目标是交付集群创建后端纵切。
 3. 创建前 preflight；
 4. `clusters` / `cluster_resources` / `operation_tasks` 提交；
 5. `OperationTaskType.CREATE` handler；
-6. Keeper ready 后写入 credential Secret 并 apply ClickHouse config-template；
-7. ClickHouse ready 后逐副本验证初始凭据；
-8. 创建成功 / 失败 lifecycle 收口。
+6. 写入 runtime Secrets 后创建 Keeper；
+7. Keeper ready 后 apply ClickHouse config-template 并创建 ClickHouse；
+8. ClickHouse ready 后逐副本验证初始凭据；
+9. 创建成功 / 失败 lifecycle 收口。
 
 本阶段不交付前端页面。
 
@@ -59,7 +61,7 @@ Phase 02.04_B 的目标是交付集群创建后端纵切。
 - 通过 `TaskCommandService` 创建 CREATE task。
 - 执行 Keeper UnitSet apply。
 - 等待 Keeper UnitSet ready。
-- 写入 credential Secret。
+- 写入 runtime Secrets：credential Secret 与 unit-agent AES Secret。
 - Apply ClickHouse config-template ConfigMap。
 - 执行 ClickHouse UnitSet apply。
 - 等待 ClickHouse UnitSet ready。
@@ -277,7 +279,7 @@ Flow:
 Rules:
 
 - `cluster_resources` 只写 02.04_A `plannedResourceRefs`。
-- `cluster_resources` 不写 Unit / Pod / PVC / Service / ConfigMap / PodMonitor。
+- `cluster_resources` 不写 Unit / Pod / PVC / Service / PodMonitor 等派生资源。
 - `operation_tasks.params` 只能保存非敏感 create params。
 - transaction 内任一步失败必须整体回滚。
 - DB active name unique guard 冲突必须映射为 `CLUSTER_NAME_CONFLICT`，不得泄露 SQL 异常。
@@ -324,6 +326,7 @@ clickhouse-ops.cluster-create.task-timeout=60m
 clickhouse-ops.cluster-create.ready-poll-interval=5s
 clickhouse-ops.cluster-create.lifecycle-reconcile-interval=30s
 clickhouse-ops.cluster-create.jdbc-url-template=jdbc:clickhouse://{unitName}.{headlessService}.{namespace}.svc.cluster.local:8123/default
+clickhouse-ops.cluster-create.package-namespace=upm-system
 ```
 
 Rules:
@@ -331,6 +334,7 @@ Rules:
 - `TaskCommandService` 允许新增带 deadline / timeout 的 overload。
 - 既有 createTask 方法行为不得改变。
 - CREATE task deadline = now + `cluster-create.task-timeout`。
+- `cluster-create.package-namespace` 不得为空；仅用于读取已安装 package config-template，不是目标 cluster namespace。
 
 ---
 
@@ -351,9 +355,9 @@ Steps:
 
 | Seq | Step code | Handler action |
 | --- | --- | --- |
-| 1 | `CREATE_KEEPER_UNITSET` | 调用 02.03 `applyUnitSet(keeper)` |
-| 2 | `WAIT_KEEPER_READY` | 等待 Keeper UnitSet ready |
-| 3 | `WRITE_CREDENTIAL_SECRET` | 生成初始密码并写入 `{clusterName}-credentials` Secret |
+| 1 | `WRITE_RUNTIME_SECRETS` | 生成初始密码与 unit-agent AES key，写入 `{clusterName}-credentials` 和 `{clusterName}-agent-aes` Secrets |
+| 2 | `CREATE_KEEPER_UNITSET` | 调用 02.03 `applyUnitSet(keeper)` |
+| 3 | `WAIT_KEEPER_READY` | 等待 Keeper UnitSet ready |
 | 4 | `APPLY_CLICKHOUSE_CONFIG_TEMPLATE` | 从运行时 package template 派生并 apply `{clusterName}-clickhouse-config-template` |
 | 5 | `CREATE_CLICKHOUSE_UNITSET` | 调用 02.03 `applyUnitSet(clickhouse)` |
 | 6 | `WAIT_CLICKHOUSE_READY` | 等待 ClickHouse UnitSet ready |
@@ -363,7 +367,8 @@ Steps:
 Credential steps rule:
 
 - 已验证策略为 `CONFIG_INJECTION`。
-- `WRITE_CREDENTIAL_SECRET` 必须先于 `APPLY_CLICKHOUSE_CONFIG_TEMPLATE`。
+- `WRITE_RUNTIME_SECRETS` 必须先于 `CREATE_KEEPER_UNITSET`。
+- `WRITE_RUNTIME_SECRETS` 必须先于 `APPLY_CLICKHOUSE_CONFIG_TEMPLATE`。
 - `APPLY_CLICKHOUSE_CONFIG_TEMPLATE` 必须先于 `CREATE_CLICKHOUSE_UNITSET`。
 - `APPLY_INITIAL_CREDENTIAL_SQL` 不得实现。
 
@@ -374,6 +379,7 @@ Step result:
 - 不返回 raw manifest。
 - 可以返回 `operationStatus`、`expectedReplicas`、`readyReplicas`、`lifecyclePhase` 等非敏感事实。
 - `VERIFY_CLICKHOUSE_CREDENTIAL` 只返回脱敏认证结论，不返回 password、Secret data、JDBC credential、完整 JDBC URL 或完整连接串。
+- `WRITE_RUNTIME_SECRETS` 不返回 Secret data 或 Secret value。
 
 ---
 
@@ -450,9 +456,9 @@ Evidence summary:
 
 Required execution order:
 
-1. `CREATE_KEEPER_UNITSET`
-2. `WAIT_KEEPER_READY`
-3. `WRITE_CREDENTIAL_SECRET`
+1. `WRITE_RUNTIME_SECRETS`
+2. `CREATE_KEEPER_UNITSET`
+3. `WAIT_KEEPER_READY`
 4. `APPLY_CLICKHOUSE_CONFIG_TEMPLATE`
 5. `CREATE_CLICKHOUSE_UNITSET`
 6. `WAIT_CLICKHOUSE_READY`
@@ -462,28 +468,32 @@ Required execution order:
 Rules:
 
 - 禁止实现“只连接 `clickhouse-0` 执行 `ALTER USER default ...`”作为最终方案。
-- 禁止在无法证明全部副本密码一致时写 Secret。
+- 禁止把 runtime Secrets 写入成功视为凭据已生效；必须在 ClickHouse ready 后逐副本验证。
 - 禁止保留可远程无密码访问的管理员账号。
 - 禁止把 password、SQL text、JDBC credential 写入 task params、step result、failureReason、日志或 DB。
-- `WRITE_CREDENTIAL_SECRET` 失败时不得 apply ClickHouse config-template 或 ClickHouse UnitSet。
+- `WRITE_RUNTIME_SECRETS` 写入 credential Secret 与 unit-agent AES Secret。
+- Credential Secret data key 固定为 `password`。
+- Unit-agent AES Secret name 固定为 `{clusterName}-agent-aes`，data key 固定为 `AES_SECRET_KEY`。
+- Unit-agent AES key 长度固定 `32`，格式为 hex string。
+- Unit-agent AES key 不是 ClickHouse admin password，但仍不得进入 task params、step result、failureReason、日志、DB 或 API。
+- `WRITE_RUNTIME_SECRETS` 失败时不得 apply Keeper UnitSet、ClickHouse config-template 或 ClickHouse UnitSet。
 - `APPLY_CLICKHOUSE_CONFIG_TEMPLATE` 失败时不得 apply ClickHouse UnitSet。
 - `VERIFY_CLICKHOUSE_CREDENTIAL` 任一副本失败时 task failed，cluster `CREATE_FAILED`。
 
 ### 8.3 Step-plan impact
 
-02.04_A 当前 credential step code 已锁定为：
+02.04_A 当前 credential-related step code 已锁定为：
 
 ```text
-WRITE_CREDENTIAL_SECRET
+WRITE_RUNTIME_SECRETS
 APPLY_CLICKHOUSE_CONFIG_TEMPLATE
 VERIFY_CLICKHOUSE_CREDENTIAL
 ```
 
 Rules:
 
-- `WRITE_CREDENTIAL_SECRET` 在 handler 执行期生成密码并写 Secret；task params / DB / logs 不保存密码。
-- Secret data key 固定为 `password`。
-- `APPLY_CLICKHOUSE_CONFIG_TEMPLATE` 从运行时 package config-template 派生并受控转换，不复制 reference template 到生产源码。
+- `WRITE_RUNTIME_SECRETS` 在 handler 执行期生成密码和 unit-agent AES key，并写入两个 Secrets；task params / DB / logs 不保存 Secret values。
+- `APPLY_CLICKHOUSE_CONFIG_TEMPLATE` 从 `cluster-create.package-namespace` 下运行时 package config-template 派生并受控转换，不复制 reference template 到生产源码。
 - Config-template annotation `kubectl.kubernetes.io/default-container-version` 必须等于 ClickHouse UnitSet `spec.version`。
 - Transform must keep `default` loopback-only with `no_password`, add generated-password `admin`, and remove unsupported `max_concurrent_queries`.
 - `VERIFY_CLICKHOUSE_CREDENTIAL` 必须逐副本验证 generated password login success 与 empty password rejected。
@@ -616,16 +626,20 @@ password persistence
 - task params 不包含敏感字段。
 - planned steps 完全来自 02.04_A。
 - CREATE task deadline 使用 `cluster-create.task-timeout`。
+- config-template source 使用 `cluster-create.package-namespace`。
 
 ### 11.3 Handler tests
 
 必须覆盖：
 
+- Runtime Secrets 写入成功后才 apply Keeper。
 - Keeper apply 成功后才 wait Keeper。
-- Keeper ready 后才写 credential Secret。
-- Credential Secret 写入成功后才 apply ClickHouse config-template。
+- Keeper ready 后才 apply ClickHouse config-template。
 - ClickHouse config-template apply 成功后才 apply ClickHouse。
 - ClickHouse ready 后执行 `VERIFY_CLICKHOUSE_CREDENTIAL`。
+- `WRITE_RUNTIME_SECRETS` 失败不触发 Keeper / ClickHouse config-template / ClickHouse apply。
+- Credential Secret data key 为 `password`。
+- Unit-agent AES Secret data key 为 `AES_SECRET_KEY`，value 为 32 字符 hex string。
 - UnitSet ready-wait 使用 `spec.units` / `status.readyUnits`。
 - 缺少 `spec.replicas` / `status.readyReplicas` 不影响 ready-wait。
 - `VERIFY_CLICKHOUSE_CREDENTIAL` 任一副本失败 -> task failed + cluster `CREATE_FAILED`。
@@ -642,6 +656,7 @@ password persistence
 - failureReason 不包含 password / SQL text / stack trace。
 - logs 不包含 password。
 - Secret value 不得进入日志、异常、task params、step result 或 DB。
+- Unit-agent AES key 不得进入日志、异常、task params、step result、DB 或 API。
 - Config-template rendered password hash 不得进入 DB、API response、task params、step result、failureReason 或 logs。
 
 ### 11.5 Lifecycle reconciler tests
@@ -691,4 +706,4 @@ password persistence
 
 本阶段目标是交付创建集群后端执行纵切，初始凭据引导策略已锁定为 `CONFIG_INJECTION`。
 
-完成后，用户可以通过后端 API 发起创建任务；系统完成 DB 提交、任务执行、Keeper UnitSet 创建与 ready wait、credential Secret 写入、ClickHouse config-template apply、ClickHouse UnitSet 创建与 ready wait、逐副本凭据验证、lifecycle 收口。创建失败不自动回滚，实际资源状态保留给后续删除流程处理。
+完成后，用户可以通过后端 API 发起创建任务；系统完成 DB 提交、任务执行、runtime Secrets 写入、Keeper UnitSet 创建与 ready wait、ClickHouse config-template apply、ClickHouse UnitSet 创建与 ready wait、逐副本凭据验证、lifecycle 收口。创建失败不自动回滚，实际资源状态保留给后续删除流程处理。
