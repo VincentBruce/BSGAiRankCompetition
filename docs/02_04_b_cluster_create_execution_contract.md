@@ -1,6 +1,6 @@
 # PHASE 02.04_B SPEC - 集群创建执行契约
 
-- Version: `v0.5`
+- Version: `v0.6`
 - Status: `draft`
 - Depends on:
   - `docs/01_02_backend_contract_foundation.md`
@@ -21,6 +21,7 @@
   - `v0.3` (2026-06-05, draft): 明确 UnitSet readiness adapter 修复纳入本阶段授权范围；补充 credential provisional steps 的总规则，避免实现前误认为步骤 5/6 已定稿。
   - `v0.4` (2026-06-05, draft): 将 `02_04_credential_bootstrap_validation.md` 设为 confirmed 前置依赖，凭据步骤必须按验证决策回填后才能定稿。
   - `v0.5` (2026-06-05, draft): 回填凭据引导验证结论 `BLOCKED`；02.04_B 继续保持 draft，CREATE handler 不得实现 credential steps。
+  - `v0.6` (2026-06-05, draft): 按 reference 源码复盘修正阻断原因；记录候选 `CONFIG_INJECTION` 路径，但因缺 runtime evidence 继续保持 draft。
 
 ---
 
@@ -104,6 +105,7 @@ Phase 02 全部为后端接口阶段。02.04_B 只交付创建集群后端能力
 - K8s Secret 是密码唯一存储位置。
 - 当前 reference 尚不能证明 `ALTER USER default` 可用于初始凭据引导。
 - 当前 reference 尚不能证明 ClickHouse access storage 会在各副本间复制。
+- 当前 reference 已证明存在候选 `CONFIG_INJECTION` 注入面，但尚无 disposable runtime evidence。
 - DB、日志、异常、API response、task params、step result 不得保存密码明文、密文、hash 或历史。
 - Task params 不比较幂等差异；同 cluster active CREATE task 由 02.02 返回已有 task。
 - UnitSet readiness 字段必须使用 `spec.units` 与 `status.readyUnits`。
@@ -422,10 +424,12 @@ Evidence summary:
 - ClickHouse `default` 用户定义在 package 配置模板中；
 - `default` 用户配置包含 `access_management=1`；
 - `default` 用户当前无密码且允许 `::/0`；
-- 当前 package 未证明存在从预先创建的 Secret / 受控配置读取初始管理员密码的入口；
-- UnitSet 支持 `env` / `extraVolume`，但当前 ClickHouse 模板没有消费初始凭据输入；
-- unit-agent 模板函数支持 `secretRead`，但当前 ClickHouse 模板没有使用；
-- 配置模板未验证存在 `<user_directories>` 或复制型 access storage，Keeper 接线不等价于 access control 复制；
+- UnitSet 支持 `env` / `extraVolume`，并把它们注入到生成的 Units/Pods；
+- unit-agent 模板函数支持 `secretRead` 与 `sha256sum`，并具备同 namespace 读取 Secret 的 RBAC；
+- UnitSet config-template ConfigMap 可在 ClickHouse UnitSet apply 前由控制面预创建；版本 annotation 匹配时 operator 不会覆盖；
+- ClickHouse 官方配置语义支持 `users.d` 和 `password_sha256_hex`，因此 `extraVolume` 挂载用户配置也是候选路径；
+- 当前 ClickHouse readiness 使用本地无显式密码 client，因此候选配置注入应保留 loopback-only default 用户用于健康检查，并新增生成密码 admin 用户用于远程控制面访问；
+- 配置模板未验证复制型 access storage，Keeper 接线不等价于 access control 复制；
 - 当前环境没有可用 disposable K8s runtime evidence，未取得逐副本 generated password login success 与 empty password login rejected 证据。
 
 由此可得：
@@ -433,7 +437,8 @@ Evidence summary:
 - 不能假设 `ALTER USER default ...` 可修改配置文件中的 `default` 用户；
 - 不能假设只连接 `clickhouse-0` 修改密码会同步到全部副本；
 - 不能在未验证前把 Secret 写入视为“密码已生效”。
-- 不能选择 `CONFIG_INJECTION` 或 `SQL_BOOTSTRAP` 作为当前实现策略。
+- 可以把预创建 config-template 或 `users.d` extraVolume 作为候选 `CONFIG_INJECTION` 做 runtime smoke test。
+- 不能在缺少 runtime evidence 时选择 `CONFIG_INJECTION` 或 `SQL_BOOTSTRAP` 作为当前实现策略。
 
 ### 8.2 Confirmed gate result
 
@@ -441,9 +446,10 @@ Evidence summary:
 
 Unblock conditions:
 
-1. 调整基座 ClickHouse package，使其支持从预先存在的 Secret / 受控配置注入初始管理员密码，并重跑验证取得逐副本正反向登录证据；或
-2. 提供 disposable K8s runtime，证明 SQL bootstrap 可让全部 ClickHouse 副本使用同一管理员密码，且空密码远程登录逐副本均被拒绝；或
-3. 用户明确重开 Master Spec §3.6 的 sealed credential decision。
+1. 提供 disposable K8s runtime，证明预创建 config-template 的 `CONFIG_INJECTION` 可让全部 ClickHouse 副本使用同一管理员密码，且空密码远程登录逐副本均被拒绝；或
+2. 提供 disposable K8s runtime，证明 `users.d` extraVolume 的 `CONFIG_INJECTION` 可让全部 ClickHouse 副本使用同一管理员密码，且空密码远程登录逐副本均被拒绝，并接受其敏感 hash 边界；或
+3. 提供 disposable K8s runtime，证明 `SQL_BOOTSTRAP` 可让全部 ClickHouse 副本使用同一管理员密码，且空密码远程登录逐副本均被拒绝；或
+4. 用户明确重开 Master Spec §3.6 的 sealed credential decision。
 
 Rules:
 
@@ -467,14 +473,15 @@ Confirmed 前必须按已验证策略修正：
 - 当前选择阻断策略，本 phase 停留 draft，不进入实现。
 - `APPLY_INITIAL_CREDENTIAL_SQL` 不得实现，且不得定义 SQL target、SQL text 或 JDBC credential。
 - `WRITE_CREDENTIAL_SECRET` 不得实现，且不得构造含 Secret data 的 Kubernetes write request。
-- 若后续验证改为配置注入策略，Secret 写入必须前置到 ClickHouse UnitSet 创建之前，step plan 必须重新排序。
+- 若后续验证改为预创建 config-template 的配置注入策略，Secret 写入与 config-template apply 必须前置到 ClickHouse UnitSet 创建之前，step plan 必须重新排序。
+- 若后续验证改为 `users.d` extraVolume 配置注入策略，Secret / ConfigMap / UnitSet extraVolume 的具体写入顺序必须由 validation evidence 锁定。
 - 若后续验证改为 SQL 引导策略，必须明确 SQL 目标、所有副本验证方式、默认账号关闭或加固方式。
 
 ### 8.4 Security window
 
 当前 package 模板里的无密码 `default` 从 ClickHouse ready 到凭据加固完成之间存在安全窗口。
 
-当前 `BLOCKED` 决策未消除该窗口。因此 02.04_B 不能 confirmed；除非用户重开 sealed decision，否则不得接受该剩余风险进入实现。
+候选 `CONFIG_INJECTION` 的目标是在 ClickHouse UnitSet 首次 ready 前关闭远程无密码窗口：`default` 仅允许 loopback，本项目生成的 admin 用户使用初始密码远程登录。该目标尚未取得 runtime evidence，因此 02.04_B 不能 confirmed。
 
 ---
 

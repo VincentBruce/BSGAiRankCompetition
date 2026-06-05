@@ -1,6 +1,6 @@
 # PHASE 02.04_A SPEC - 集群创建计划契约
 
-- Version: `v0.5`
+- Version: `v0.6`
 - Status: `draft`
 - Depends on:
   - `docs/01_03_persistence_foundation.md`
@@ -24,7 +24,8 @@
   - `v0.2` (2026-06-05, draft): 收紧异步任务敏感数据边界；提交计划不含密码，初始密码只在 CREATE handler 执行期生成并构造 Secret request。
   - `v0.3` (2026-06-05, draft): 补齐基座校验结果；收紧 name 上限为 39，补 PodTemplate 残留，明确 UnitSet ready 字段为 `spec.units/status.readyUnits`，并将凭据引导设为 confirmed 前阻断项。
   - `v0.4` (2026-06-05, draft): 将 `02_04_credential_bootstrap_validation.md` 设为 confirmed 前置依赖，避免凭据策略未经验证即定稿。
-  - `v0.5` (2026-06-05, draft): 回填凭据引导验证结论 `BLOCKED`；02.04_A 继续保持 draft，直到基座包调整、runtime 证据补齐或 sealed decision 被用户重开。
+  - `v0.5` (2026-06-05, draft): 回填凭据引导验证结论 `BLOCKED`；02.04_A 继续保持 draft，等待 runtime 证据补齐或 sealed decision 被用户重开。
+  - `v0.6` (2026-06-05, draft): 按 reference 源码复盘修正阻断原因；记录候选 `CONFIG_INJECTION` 路径，但因缺 runtime evidence 继续保持 draft。
 
 ---
 
@@ -276,18 +277,21 @@ Rules:
 
 已确认事实：
 
-- 当前 ClickHouse package 未证明存在从预先创建的 Secret / 受控配置读取初始管理员密码的入口。
-- UnitSet 支持 `env` / `extraVolume`，但当前 ClickHouse 模板没有消费初始凭据输入。
-- unit-agent 模板函数支持 `secretRead`，但当前 ClickHouse 模板没有使用。
+- 当前 ClickHouse package 默认模板仍暴露无密码、远程可达的 `default` 用户。
+- UnitSet 支持 `env` / `extraVolume`，并把它们注入到生成的 Units/Pods。
+- unit-agent 模板函数支持 `secretRead` 与 `sha256sum`，并具备同 namespace 读取 Secret 的 RBAC。
+- UnitSet config-template ConfigMap 可由控制面在 ClickHouse UnitSet apply 前预创建；只要 `kubectl.kubernetes.io/default-container-version` 等于 `26.3.9.8`，operator 不会用 package template 覆盖它。
+- ClickHouse 官方配置语义支持 `users.d` 和 `password_sha256_hex`，因此 `extraVolume` 挂载用户配置也是候选路径。
 - 当前 reference 不能证明 `ALTER USER default ...` 可执行，也不能证明单副本 SQL 修改会同步到全部 ClickHouse 副本。
 - 当前环境没有可用 disposable K8s runtime evidence；未取得逐副本 generated password login success 与 empty password login rejected 证据。
 
 Impact:
 
 - 本 spec 必须保持 `draft`，不得进入 `confirmed`。
-- 本阶段不得锁定“SQL 先行、Secret 后写”或“Secret 先行、配置注入”任一凭据引导策略。
+- 本阶段不得锁定 `CONFIG_INJECTION` 或 `SQL_BOOTSTRAP` 任一凭据引导策略。
 - 本阶段不得定义 Secret data key、写入顺序、ClickHouse SQL target 或 SQL text。
-- 02.04_A 若要进入 confirmed，必须先调整基座包并重跑验证，或提供 disposable K8s runtime 证据证明 SQL bootstrap 安全闭合，或由用户明确重开 Master Spec §3.6 的 sealed decision。
+- 02.04_A 若要进入 confirmed，必须先提供 disposable K8s runtime 证据证明候选 `CONFIG_INJECTION` 或 `SQL_BOOTSTRAP` 安全闭合，或由用户明确重开 Master Spec §3.6 的 sealed decision。
+- 若最终选择预创建 config-template 的 `CONFIG_INJECTION`，本阶段必须新增 ClickHouse config-template ConfigMap 计划资源，且该 ConfigMap 必须由运行时 package template 派生并受控转换，不得把 reference template 复制进本仓库源码。
 
 ### 5.2 A 阶段允许交付
 
@@ -302,6 +306,7 @@ Rules:
 - 提交计划、task params、planned steps 不得包含密码。
 - 本阶段不得构造含 `data.password` 的 Secret apply request。
 - 本阶段不得定义 ClickHouse SQL target 或 SQL text。
+- 若后续验证选择 `CONFIG_INJECTION`，本阶段允许定义不含密码的 config-template ConfigMap reference 与 step code，但 Secret data key、模板转换细节和写入顺序必须按 validation 决策补齐。
 
 ### 5.3 Credential Secret reference
 
@@ -327,6 +332,7 @@ Rules:
 
 - 该 reference 只描述 Secret metadata。
 - Secret data keys、写入顺序、SQL / 配置生效方式由 02.04_B 在 §5.1 gate 通过后锁定。
+- 若后续验证选择预创建 config-template 的 `CONFIG_INJECTION`，Secret 必须在 ClickHouse UnitSet apply 前写入，且密码本身仍只能存在于该 K8s Secret。
 
 ---
 
@@ -448,6 +454,7 @@ taskStepPlan
 | `UnitSet` | `keeper` | `{clusterName}-keeper` |
 | `UnitSet` | `clickhouse` | `{clusterName}-clickhouse` |
 | `Secret` | `cluster` | `{clusterName}-credentials` |
+| `ConfigMap` | `clickhouse-config-template` | `{clusterName}-clickhouse-config-template` if and only if validation decision is `CONFIG_INJECTION` with pre-created config-template |
 
 Rules:
 
@@ -455,6 +462,7 @@ Rules:
 - `plannedResourceRefs` 用于 02.04_B 写入 `cluster_resources`。
 - 提交计划不得包含密码。
 - credential Secret reference 不得包含密码。
+- 当前 `BLOCKED` 决策下不得生成 `clickhouse-config-template` plannedResourceRef；该行只定义后续非阻断决策的回填边界。
 
 ---
 
@@ -480,6 +488,7 @@ Rules:
 - 02.04_B 必须使用本阶段生成的 step plan。
 - 本阶段不定义 step result 内容。
 - `APPLY_INITIAL_CREDENTIAL_SQL` / `WRITE_CREDENTIAL_SECRET` 在 §5.1 gate 通过前为 provisional，不得进入 confirmed spec。
+- 若后续验证选择预创建 config-template 的 `CONFIG_INJECTION`，step plan 必须改为 `WRITE_CREDENTIAL_SECRET` -> `APPLY_CLICKHOUSE_CONFIG_TEMPLATE` -> `CREATE_CLICKHOUSE_UNITSET` -> `WAIT_CLICKHOUSE_READY`，并移除 `APPLY_INITIAL_CREDENTIAL_SQL`。
 
 ---
 
