@@ -1,11 +1,16 @@
 # PHASE 02.05 SPEC - 集群创建稳定化走查
 
-- Version: `v0.1`
+- Version: `v0.2`
 - Status: `draft`
 - Depends on:
+  - `docs/00_Master_Spec.md`
+  - `docs/02_01_cluster_read_model.md`
+  - `docs/02_02_task_runtime_foundation.md`
+  - `docs/02_03_kubernetes_resource_lifecycle_contract.md`
   - `docs/02_04_a_cluster_create_planning_contract.md`
   - `docs/02_04_b_cluster_create_execution_contract.md`
 - Changelog:
+  - `v0.2` (2026-06-05, draft): 补齐 review 依据、readiness 全 reader 一致性、重复提交幂等、复用错误码、mutation testing 口径与 staged scan 命令。
   - `v0.1` (2026-06-05, draft): 初版草案；定义 02.04_A / 02.04_B 完成后的创建链路代码走查、稳定化修复、门禁复核与交接边界。
 
 ---
@@ -107,6 +112,7 @@ Phase 02.05 的目标是对集群创建后端纵切做一次稳定化走查。
 - task params、step result、failureReason、日志含敏感信息；
 - CREATE step 顺序错误；
 - UnitSet readiness 仍读取 `spec.replicas` 或 `status.readyReplicas`；
+- 同一 active CREATE 重复提交未返回已有 task；
 - ConfigMap read / apply 绕过 `KubernetesAdapter` 或缺 ownership guard；
 - external exception 未脱敏或保留 raw cause；
 - lifecycle failure / timeout / orphan 未收口到 `CREATE_FAILED`；
@@ -145,6 +151,9 @@ Phase 02.05 的目标是对集群创建后端纵切做一次稳定化走查。
 - active cluster conflict 使用 `409 / -409102`；
 - namespace missing 使用 `404 / -404103`；
 - residual blockers 使用 `409 / -409103`，并返回 blocker kind / namespace / name；
+- 同 cluster 不同 active task 使用 `409 / -409101`；
+- Kubernetes preflight / read failure 使用 `502 / -502101`；
+- 未预期内部异常使用 `500 / -620`，且不暴露 stack trace；
 - response 不返回 password、manifest、task params、stack trace。
 
 ### 4.2 提交流程与事务
@@ -158,6 +167,8 @@ Phase 02.05 的目标是对集群创建后端纵切做一次稳定化走查。
 - `cluster_resources` 只写 02.04_A planned top-level refs；
 - `operation_tasks.params` 只保存非敏感 create params；
 - DB active name unique guard 冲突映射为 `CLUSTER_NAME_CONFLICT`；
+- 同 cluster 已有 active CREATE task 时返回已有 task，不新建 cluster / resource refs / task；
+- 同 cluster 已有非 CREATE active task 时返回 `ACTIVE_TASK_CONFLICT`；
 - duplicate residual refs 在 Kubernetes 查询前去重。
 
 ### 4.3 CREATE handler
@@ -206,7 +217,8 @@ MARK_CLUSTER_RUNNING
 
 - UnitSet desired 读取 `spec.units`；
 - UnitSet ready 读取 `status.readyUnits`；
-- 缺少 `spec.replicas` / `status.readyReplicas` 不影响 ready wait；
+- create ready-wait 与 02.01 cluster read model 的 UnitSet 字段映射一致；
+- 缺少 `spec.replicas` / `status.readyReplicas` 不影响任何 UnitSet reader；
 - CR status 缺失时继续等待到 deadline；
 - `NOT_FOUND` 在 ready wait 中按未 ready 处理；
 - `UNAUTHORIZED` / `FORBIDDEN` / `MISCONFIGURED` 立即失败；
@@ -319,8 +331,14 @@ git diff --check
 必须执行：
 
 ```bash
-rg -n "password|secret|token|apikey|api_key|kubeconfig|BEGIN PRIVATE KEY" <staged files>
+files=$(git diff --cached --name-only)
+test -z "$files" || rg -n "password|secret|token|apikey|api_key|kubeconfig|BEGIN PRIVATE KEY" $files
 ```
+
+Mutation testing:
+
+- 若仓库执行时已有 mutation testing 命令或插件，必须对 create / task / readiness 核心逻辑运行。
+- 若仓库执行时仍未配置 mutation testing，不在本 review phase 新增依赖；最终回复必须记录豁免原因与剩余风险。
 
 通过标准：
 
