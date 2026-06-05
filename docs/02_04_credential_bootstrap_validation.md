@@ -1,8 +1,8 @@
 # PHASE 02.04 VALIDATION SPEC - 凭据引导验证
 
-- Version: `v0.3`
-- Status: `confirmed`
-- Decision: `pending`
+- Version: `v0.4`
+- Status: `implemented`
+- Decision: `BLOCKED`
 - Depends on:
   - `docs/00_Master_Spec.md`
   - `docs/02_04_a_cluster_create_planning_contract.md`
@@ -20,6 +20,7 @@
   - `v0.1` (2026-06-05, draft): 初版草案；定义 02.04_A/B confirmed 前的初始凭据引导验证门、证据要求与决策输出。
   - `v0.2` (2026-06-05, draft): 收紧非阻断决策必须具备运行时证据；补逐副本正反向登录证据、带外 smoke test 边界、受控配置定义与状态语义。
   - `v0.3` (2026-06-05, confirmed): 用户确认验证门可执行；允许进入凭据引导验证，A/B 仍保持 draft 等待验证结果回填。
+  - `v0.4` (2026-06-05, implemented): 完成凭据引导验证；因当前 package 缺少受控初始密码注入入口且无可用 disposable K8s runtime 证据，决策为 `BLOCKED`。
 
 ---
 
@@ -199,21 +200,44 @@ Rules:
 
 ## 7. Validation Evidence
 
-Status: `pending`
+Status: `completed`
 
 Evidence:
 
-- pending
+- Static reference review:
+  - `clickhouseTemplate.tpl` defines the `default` user directly in the ClickHouse XML template.
+  - The `default` user has no password entry, allows `::/0`, and has `access_management=1`.
+  - `clickhouseValue.yaml` contains only settings values and does not define an initial user or password parameter.
+  - `configTemplate.yaml` and `configValue.yaml` publish the package template/value ConfigMaps as-is.
+  - `podtemplate.yaml` defines ClickHouse and unit-agent containers, but no initial credential env var or mounted Secret is consumed by the ClickHouse template.
+  - `UnitSetSpec` supports `env` and `extraVolume`; `unitset_unit.go` propagates these into generated Units/Pods.
+  - `template_funcs.go` exposes `secretRead`, but the current ClickHouse template does not call it.
+  - No reviewed ClickHouse package file proves `<user_directories>` or replicated access storage for all replicas.
+- Runtime availability review:
+  - `kubectl` client exists locally.
+  - Non-mutating Kubernetes API probes failed to reach the configured API server; output was sanitized and no kubeconfig, token, Secret data, password, JDBC credential, complete JDBC URL, or complete connection string was recorded.
+  - No disposable namespace or disposable cluster could be created or verified.
+  - Runtime evidence status: `runtime evidence unavailable`.
+- Strategy evidence result:
+  - `CONFIG_INJECTION`: not proven. The package lacks a verified Secret/config consumption path for initial admin password, and no runtime smoke test evidence exists.
+  - `SQL_BOOTSTRAP`: not proven. No per-replica generated-password login success evidence exists, and no per-replica empty-password rejection evidence exists.
+  - Sensitive boundary: maintained during validation; no password, Secret data, JDBC credential, kubeconfig, token, complete JDBC URL, or complete connection string was recorded.
 
 ---
 
 ## 8. Final Decision
 
-Decision: `pending`
+Decision: `BLOCKED`
 
 Impact:
 
-- pending
+- 02.04_A and 02.04_B must remain `draft`.
+- 02.04_A/B must not enter implementation for credential bootstrap or cluster create execution.
+- Current UPMIO base package/reference set does not prove a safe initial credential closed loop under Master Spec §3.6.
+- To unblock 02.04_A/B, one of the following must happen:
+  - adjust the base ClickHouse package to support a verified Secret/config injection path, then re-run this validation with disposable runtime evidence; or
+  - provide a disposable K8s environment and prove a SQL bootstrap strategy with per-replica positive and negative login evidence; or
+  - explicitly reopen the sealed credential decision with the user.
 
 ---
 

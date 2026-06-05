@@ -1,6 +1,6 @@
 # PHASE 02.04_B SPEC - 集群创建执行契约
 
-- Version: `v0.4`
+- Version: `v0.5`
 - Status: `draft`
 - Depends on:
   - `docs/01_02_backend_contract_foundation.md`
@@ -20,6 +20,7 @@
   - `v0.2` (2026-06-05, draft): 按基座校验结果收紧凭据引导为 confirmed 前阻断门；要求 UnitSet readiness 改用 `spec.units/status.readyUnits`，收紧 name 上限并补残留命名风险。
   - `v0.3` (2026-06-05, draft): 明确 UnitSet readiness adapter 修复纳入本阶段授权范围；补充 credential provisional steps 的总规则，避免实现前误认为步骤 5/6 已定稿。
   - `v0.4` (2026-06-05, draft): 将 `02_04_credential_bootstrap_validation.md` 设为 confirmed 前置依赖，凭据步骤必须按验证决策回填后才能定稿。
+  - `v0.5` (2026-06-05, draft): 回填凭据引导验证结论 `BLOCKED`；02.04_B 继续保持 draft，CREATE handler 不得实现 credential steps。
 
 ---
 
@@ -412,31 +413,37 @@ Rules:
 
 ## 8. Credential Bootstrap Gate
 
-### 8.1 Verified constraints
+### 8.1 Validation decision
 
-当前 read-only reference 显示：
+`docs/02_04_credential_bootstrap_validation.md` 的最终决策为 `BLOCKED`。
+
+Evidence summary:
 
 - ClickHouse `default` 用户定义在 package 配置模板中；
 - `default` 用户配置包含 `access_management=1`；
-- 配置模板未验证存在 `<user_directories>` 或复制型 access storage；
-- Keeper 接线用于 ClickHouse 集群复制，不等价于 access control 复制；
-- `default` 用户当前无密码且允许 `::/0`。
+- `default` 用户当前无密码且允许 `::/0`；
+- 当前 package 未证明存在从预先创建的 Secret / 受控配置读取初始管理员密码的入口；
+- UnitSet 支持 `env` / `extraVolume`，但当前 ClickHouse 模板没有消费初始凭据输入；
+- unit-agent 模板函数支持 `secretRead`，但当前 ClickHouse 模板没有使用；
+- 配置模板未验证存在 `<user_directories>` 或复制型 access storage，Keeper 接线不等价于 access control 复制；
+- 当前环境没有可用 disposable K8s runtime evidence，未取得逐副本 generated password login success 与 empty password login rejected 证据。
 
 由此可得：
 
 - 不能假设 `ALTER USER default ...` 可修改配置文件中的 `default` 用户；
 - 不能假设只连接 `clickhouse-0` 修改密码会同步到全部副本；
 - 不能在未验证前把 Secret 写入视为“密码已生效”。
+- 不能选择 `CONFIG_INJECTION` 或 `SQL_BOOTSTRAP` 作为当前实现策略。
 
-### 8.2 Confirmed gate
+### 8.2 Confirmed gate result
 
-本 spec 进入 confirmed 前，必须先完成 `docs/02_04_credential_bootstrap_validation.md`，并按其 `Decision` 选择一种凭据引导策略。
+本 spec 当前不得进入 `confirmed`。
 
-允许的策略：
+Unblock conditions:
 
-1. **配置注入策略**：基座支持从预先存在的 Secret / 配置注入初始管理员密码，且 ClickHouse 启动后全部副本使用同一密码。
-2. **SQL 引导策略**：SQL 可以创建或更新管理员账号，并能确保全部副本使用同一密码，且无密码 `default` 不再对非本地客户端开放。
-3. **阻断策略**：若 1 / 2 都不成立，02.04_B 不得 confirmed；需先调整基座包或请用户重开 sealed decision。
+1. 调整基座 ClickHouse package，使其支持从预先存在的 Secret / 受控配置注入初始管理员密码，并重跑验证取得逐副本正反向登录证据；或
+2. 提供 disposable K8s runtime，证明 SQL bootstrap 可让全部 ClickHouse 副本使用同一管理员密码，且空密码远程登录逐副本均被拒绝；或
+3. 用户明确重开 Master Spec §3.6 的 sealed credential decision。
 
 Rules:
 
@@ -444,6 +451,7 @@ Rules:
 - 禁止在无法证明全部副本密码一致时写 Secret。
 - 禁止保留可远程无密码访问的管理员账号。
 - 禁止把 password、SQL text、JDBC credential 写入 task params、step result、failureReason、日志或 DB。
+- 禁止在当前 `BLOCKED` 决策下实现 credential bootstrap 或将 cluster create execution 标记为 confirmed。
 
 ### 8.3 Step-plan impact
 
@@ -456,15 +464,17 @@ WRITE_CREDENTIAL_SECRET
 
 Confirmed 前必须按已验证策略修正：
 
-- 若选择配置注入策略，Secret 写入必须前置到 UnitSet 创建之前，step plan 必须重新排序。
-- 若选择 SQL 引导策略，必须明确 SQL 目标、所有副本验证方式、默认账号关闭或加固方式。
-- 若选择阻断策略，本 phase 停留 draft，不进入实现。
+- 当前选择阻断策略，本 phase 停留 draft，不进入实现。
+- `APPLY_INITIAL_CREDENTIAL_SQL` 不得实现，且不得定义 SQL target、SQL text 或 JDBC credential。
+- `WRITE_CREDENTIAL_SECRET` 不得实现，且不得构造含 Secret data 的 Kubernetes write request。
+- 若后续验证改为配置注入策略，Secret 写入必须前置到 ClickHouse UnitSet 创建之前，step plan 必须重新排序。
+- 若后续验证改为 SQL 引导策略，必须明确 SQL 目标、所有副本验证方式、默认账号关闭或加固方式。
 
 ### 8.4 Security window
 
 当前 package 模板里的无密码 `default` 从 ClickHouse ready 到凭据加固完成之间存在安全窗口。
 
-Confirmed 前必须消除该窗口，或由用户明确接受剩余风险并记录在 Changelog。
+当前 `BLOCKED` 决策未消除该窗口。因此 02.04_B 不能 confirmed；除非用户重开 sealed decision，否则不得接受该剩余风险进入实现。
 
 ---
 

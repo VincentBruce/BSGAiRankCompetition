@@ -1,6 +1,6 @@
 # PHASE 02.04_A SPEC - 集群创建计划契约
 
-- Version: `v0.4`
+- Version: `v0.5`
 - Status: `draft`
 - Depends on:
   - `docs/01_03_persistence_foundation.md`
@@ -24,6 +24,7 @@
   - `v0.2` (2026-06-05, draft): 收紧异步任务敏感数据边界；提交计划不含密码，初始密码只在 CREATE handler 执行期生成并构造 Secret request。
   - `v0.3` (2026-06-05, draft): 补齐基座校验结果；收紧 name 上限为 39，补 PodTemplate 残留，明确 UnitSet ready 字段为 `spec.units/status.readyUnits`，并将凭据引导设为 confirmed 前阻断项。
   - `v0.4` (2026-06-05, draft): 将 `02_04_credential_bootstrap_validation.md` 设为 confirmed 前置依赖，避免凭据策略未经验证即定稿。
+  - `v0.5` (2026-06-05, draft): 回填凭据引导验证结论 `BLOCKED`；02.04_A 继续保持 draft，直到基座包调整、runtime 证据补齐或 sealed decision 被用户重开。
 
 ---
 
@@ -269,22 +270,24 @@ Rules:
 
 ## 5. Credential Bootstrap Boundary
 
-### 5.1 Confirmed gate
+### 5.1 Validation decision
 
-当前 read-only reference 显示：
+`docs/02_04_credential_bootstrap_validation.md` 的最终决策为 `BLOCKED`。
 
-- ClickHouse `default` 用户定义在配置模板中；
-- 配置模板未验证存在可复制的 access storage；
-- 当前不能证明 `ALTER USER default ...` 可执行；
-- 当前不能证明单节点 SQL 修改会同步到全部 ClickHouse 副本。
+已确认事实：
 
-因此，本 spec 仍为 draft 时，不锁定“SQL 先行、Secret 后写”或“Secret 先行、配置注入”任一凭据引导策略。
+- 当前 ClickHouse package 未证明存在从预先创建的 Secret / 受控配置读取初始管理员密码的入口。
+- UnitSet 支持 `env` / `extraVolume`，但当前 ClickHouse 模板没有消费初始凭据输入。
+- unit-agent 模板函数支持 `secretRead`，但当前 ClickHouse 模板没有使用。
+- 当前 reference 不能证明 `ALTER USER default ...` 可执行，也不能证明单副本 SQL 修改会同步到全部 ClickHouse 副本。
+- 当前环境没有可用 disposable K8s runtime evidence；未取得逐副本 generated password login success 与 empty password login rejected 证据。
 
-进入 confirmed 前必须先完成 `docs/02_04_credential_bootstrap_validation.md`，并按其 `Decision` 写回本节与 02.04_B：
+Impact:
 
-1. 验证基座支持从预先存在的 Secret / 配置注入初始密码；或
-2. 验证 SQL 引导能让全部 ClickHouse 副本获得同一个初始管理员密码，且不存在无密码 `default` 暴露窗口；或
-3. 明确凭据引导需要调整基座包或重开 sealed decision。
+- 本 spec 必须保持 `draft`，不得进入 `confirmed`。
+- 本阶段不得锁定“SQL 先行、Secret 后写”或“Secret 先行、配置注入”任一凭据引导策略。
+- 本阶段不得定义 Secret data key、写入顺序、ClickHouse SQL target 或 SQL text。
+- 02.04_A 若要进入 confirmed，必须先调整基座包并重跑验证，或提供 disposable K8s runtime 证据证明 SQL bootstrap 安全闭合，或由用户明确重开 Master Spec §3.6 的 sealed decision。
 
 ### 5.2 A 阶段允许交付
 
@@ -292,7 +295,7 @@ Rules:
 
 - Credential Secret name 固定为 `{clusterName}-credentials`。
 - Credential Secret component 固定为 `cluster`。
-- 初始密码 generator 允许在本阶段实现，但不得决定写入顺序。
+- 初始密码 generator 只有在 §5.1 阻断解除后才允许在本阶段实现，且不得决定写入顺序。
 - 密码长度固定 `32`。
 - 密码字符集固定为 `A-Z a-z 0-9 _ -`。
 - 密码不得进入 plan、`toString`、日志、异常、task params、step result、DB。
