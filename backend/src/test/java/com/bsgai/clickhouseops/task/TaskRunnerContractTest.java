@@ -1,14 +1,15 @@
 package com.bsgai.clickhouseops.task;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.bsgai.clickhouseops.config.task.TaskRuntimeProperties;
 import com.bsgai.clickhouseops.config.task.TaskRuntimeStartupGate;
 import com.bsgai.clickhouseops.model.task.OperationTask;
 import com.bsgai.clickhouseops.model.task.OperationTaskStatus;
 import com.bsgai.clickhouseops.model.task.OperationTaskStep;
 import com.bsgai.clickhouseops.model.task.OperationTaskStepStatus;
 import com.bsgai.clickhouseops.model.task.OperationTaskType;
-import com.bsgai.clickhouseops.config.task.TaskRuntimeProperties;
 import com.bsgai.clickhouseops.repository.task.OperationTaskRepository;
 import com.bsgai.clickhouseops.repository.task.OperationTaskStepRepository;
 import java.time.Clock;
@@ -21,11 +22,21 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.JsonNodeFactory;
 
+@ExtendWith(OutputCaptureExtension.class)
 class TaskRunnerContractTest {
 
     private static final JsonNodeFactory JSON = JsonNodeFactory.instance;
@@ -89,6 +100,143 @@ class TaskRunnerContractTest {
 
         assertThat(taskRepository.task(expired.id()).status()).isEqualTo(OperationTaskStatus.TIMEOUT);
         assertThat(stepRepository.step("step-a").status()).isEqualTo(OperationTaskStepStatus.SKIPPED);
+    }
+
+    @Test
+    void pollReturnsWhileHandlerContinuesInWorker() throws Exception {
+        properties.setWorkerConcurrency(1);
+        OperationTask task = task("task-async-worker", OperationTaskStatus.PENDING, NOW.plusMinutes(5));
+        taskRepository.claimableTasks.add(task);
+        stepRepository.stepsByTask.put(task.id(), List.of(step("step-a", task.id(), 1, "WAIT")));
+        CountDownLatch handlerStarted = new CountDownLatch(1);
+        CountDownLatch releaseHandler = new CountDownLatch(1);
+        AtomicBoolean handlerFinished = new AtomicBoolean(false);
+        BoundedTaskWorkerExecutor workerExecutor = new BoundedTaskWorkerExecutor(properties);
+        ExecutorService pollExecutor = Executors.newSingleThreadExecutor();
+
+        TaskRunner runner = runner(workerExecutor, context -> {
+            context.startStep("WAIT");
+            handlerStarted.countDown();
+            awaitLatch(releaseHandler);
+            context.succeedStep("WAIT", JSON.objectNode().put("ready", true));
+            handlerFinished.set(true);
+        });
+        Future<?> poll = pollExecutor.submit(runner::pollOnce);
+
+        try {
+            assertThat(handlerStarted.await(1, TimeUnit.SECONDS)).isTrue();
+            poll.get(200, TimeUnit.MILLISECONDS);
+            assertThat(handlerFinished).isFalse();
+        } finally {
+            releaseHandler.countDown();
+            poll.get(1, TimeUnit.SECONDS);
+            awaitTaskStatus(task.id(), OperationTaskStatus.SUCCEEDED);
+            pollExecutor.shutdownNow();
+            workerExecutor.shutdownNow();
+        }
+    }
+
+    @Test
+    void workerConcurrencyRunsHandlersConcurrently() throws Exception {
+        properties.setWorkerConcurrency(2);
+        OperationTask first = task("task-concurrent-a", OperationTaskStatus.PENDING, NOW.plusMinutes(5));
+        OperationTask second = task("task-concurrent-b", OperationTaskStatus.PENDING, NOW.plusMinutes(5));
+        taskRepository.claimableTasks.addAll(List.of(first, second));
+        stepRepository.stepsByTask.put(first.id(), List.of(step("step-a", first.id(), 1, "WAIT")));
+        stepRepository.stepsByTask.put(second.id(), List.of(step("step-b", second.id(), 1, "WAIT")));
+        CountDownLatch handlersStarted = new CountDownLatch(2);
+        CountDownLatch releaseHandlers = new CountDownLatch(1);
+        AtomicInteger activeHandlers = new AtomicInteger();
+        AtomicInteger maxActiveHandlers = new AtomicInteger();
+        BoundedTaskWorkerExecutor workerExecutor = new BoundedTaskWorkerExecutor(properties);
+
+        TaskRunner runner = runner(workerExecutor, context -> {
+            int active = activeHandlers.incrementAndGet();
+            maxActiveHandlers.accumulateAndGet(active, Math::max);
+            context.startStep("WAIT");
+            handlersStarted.countDown();
+            awaitLatch(releaseHandlers);
+            activeHandlers.decrementAndGet();
+            context.succeedStep("WAIT", JSON.objectNode().put("ready", true));
+        });
+        try {
+            runner.pollOnce();
+
+            assertThat(handlersStarted.await(1, TimeUnit.SECONDS)).isTrue();
+            assertThat(maxActiveHandlers).hasValue(2);
+        } finally {
+            releaseHandlers.countDown();
+            awaitTaskStatus(first.id(), OperationTaskStatus.SUCCEEDED);
+            awaitTaskStatus(second.id(), OperationTaskStatus.SUCCEEDED);
+            workerExecutor.shutdownNow();
+        }
+    }
+
+    @Test
+    void fullWorkerPoolDoesNotClaimAdditionalPendingTasks() throws Exception {
+        properties.setWorkerConcurrency(1);
+        OperationTask first = task("task-worker-full-a", OperationTaskStatus.PENDING, NOW.plusMinutes(5));
+        OperationTask second = task("task-worker-full-b", OperationTaskStatus.PENDING, NOW.plusMinutes(5));
+        taskRepository.claimableTasks.addAll(List.of(first, second));
+        stepRepository.stepsByTask.put(first.id(), List.of(step("step-a", first.id(), 1, "WAIT")));
+        stepRepository.stepsByTask.put(second.id(), List.of(step("step-b", second.id(), 1, "WAIT")));
+        CountDownLatch handlerStarted = new CountDownLatch(1);
+        CountDownLatch releaseHandler = new CountDownLatch(1);
+        BoundedTaskWorkerExecutor workerExecutor = new BoundedTaskWorkerExecutor(properties);
+
+        TaskRunner runner = runner(workerExecutor, context -> {
+            context.startStep("WAIT");
+            handlerStarted.countDown();
+            awaitLatch(releaseHandler);
+            context.succeedStep("WAIT", JSON.objectNode().put("ready", true));
+        });
+        try {
+            runner.pollOnce();
+            assertThat(handlerStarted.await(1, TimeUnit.SECONDS)).isTrue();
+
+            runner.pollOnce();
+
+            assertThat(taskRepository.task(first.id()).status()).isEqualTo(OperationTaskStatus.RUNNING);
+            assertThat(taskRepository.task(second.id()).status()).isEqualTo(OperationTaskStatus.PENDING);
+        } finally {
+            releaseHandler.countDown();
+            awaitTaskStatus(first.id(), OperationTaskStatus.SUCCEEDED);
+            workerExecutor.shutdownNow();
+        }
+    }
+
+    @Test
+    void timeoutSweepRunsWhileWorkerHandlerIsBlocked() throws Exception {
+        MutableClock mutableClock = new MutableClock(Instant.parse("2026-06-01T02:30:00Z"), ZoneId.of("Asia/Shanghai"));
+        clock = mutableClock;
+        properties.setWorkerConcurrency(1);
+        OperationTask task = task("task-blocked-timeout", OperationTaskStatus.PENDING, NOW.plusSeconds(1));
+        taskRepository.claimableTasks.add(task);
+        stepRepository.stepsByTask.put(task.id(), List.of(step("step-a", task.id(), 1, "WAIT")));
+        CountDownLatch handlerStarted = new CountDownLatch(1);
+        CountDownLatch releaseHandler = new CountDownLatch(1);
+        BoundedTaskWorkerExecutor workerExecutor = new BoundedTaskWorkerExecutor(properties);
+
+        TaskRunner runner = runner(workerExecutor, context -> {
+            context.startStep("WAIT");
+            handlerStarted.countDown();
+            awaitLatch(releaseHandler);
+            context.succeedStep("WAIT", JSON.objectNode().put("ready", true));
+        });
+        try {
+            runner.pollOnce();
+            assertThat(handlerStarted.await(1, TimeUnit.SECONDS)).isTrue();
+
+            mutableClock.advance(Duration.ofSeconds(2));
+            runner.pollOnce();
+
+            assertThat(taskRepository.task(task.id()).status()).isEqualTo(OperationTaskStatus.TIMEOUT);
+            assertThat(stepRepository.step("step-a").status()).isEqualTo(OperationTaskStepStatus.TIMEOUT);
+        } finally {
+            releaseHandler.countDown();
+            awaitTaskStatus(task.id(), OperationTaskStatus.TIMEOUT);
+            workerExecutor.shutdownNow();
+        }
     }
 
     @Test
@@ -230,18 +378,53 @@ class TaskRunnerContractTest {
         assertThat(taskRepository.task(pending.id()).status()).isEqualTo(OperationTaskStatus.FAILED);
     }
 
+    @Test
+    void orphanStartupReconciliationFailureKeepsGateClosedAndLogs(CapturedOutput output) {
+        RuntimeException failure = new IllegalStateException("database unavailable");
+        taskRepository.findActiveTasksFailure = failure;
+        TaskRuntimeStartupGate startupGate = new TaskRuntimeStartupGate();
+        OrphanTaskReconciler reconciler = new OrphanTaskReconciler(
+                taskRepository,
+                stepRepository,
+                new TaskStateMachine(),
+                CLOCK,
+                runtimeProperties(),
+                startupGate);
+
+        assertThatThrownBy(reconciler::reconcileOnStartup).isSameAs(failure);
+
+        assertThat(startupGate.isReconciled()).isFalse();
+        assertThat(output).contains("Task runtime startup reconciliation failed; polling remains disabled");
+    }
+
     private TaskRunner runner(TaskHandler... handlers) {
-        return runner(new TaskStateMachine(), handlers);
+        return runner(new TaskStateMachine(), new DirectTaskWorkerExecutor(), handlers);
     }
 
     private TaskRunner runner(TaskStateMachine stateMachine, TaskHandler... handlers) {
+        return runner(stateMachine, new DirectTaskWorkerExecutor(), handlers);
+    }
+
+    private TaskRunner runner(TaskWorkerExecutor workerExecutor, TaskHandler... handlers) {
+        return runner(new TaskStateMachine(), workerExecutor, handlers);
+    }
+
+    private TaskRunner runner(TaskWorkerExecutor workerExecutor, HandlerBody body) {
+        return runner(workerExecutor, runnerHandler(body));
+    }
+
+    private TaskRunner runner(
+            TaskStateMachine stateMachine,
+            TaskWorkerExecutor workerExecutor,
+            TaskHandler... handlers) {
         return new TaskRunner(
                 taskRepository,
                 stepRepository,
                 new TaskHandlerRegistry(List.of(handlers)),
                 stateMachine,
                 properties,
-                clock);
+                clock,
+                workerExecutor);
     }
 
     private static TaskRuntimeProperties runtimeProperties() {
@@ -330,23 +513,72 @@ class TaskRunnerContractTest {
         return runner(runnerHandler(body));
     }
 
+    private void awaitTaskStatus(String taskId, OperationTaskStatus status) throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2);
+        while (System.nanoTime() < deadline) {
+            OperationTask task = taskRepository.task(taskId);
+            if (task != null && task.status() == status) {
+                return;
+            }
+            Thread.sleep(10);
+        }
+        assertThat(taskRepository.task(taskId).status()).isEqualTo(status);
+    }
+
+    private static void awaitLatch(CountDownLatch latch) {
+        try {
+            if (!latch.await(5, TimeUnit.SECONDS)) {
+                throw new IllegalStateException("Timed out waiting for test latch");
+            }
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Interrupted while waiting for test latch", exception);
+        }
+    }
+
+    private static final class DirectTaskWorkerExecutor implements TaskWorkerExecutor {
+        private int acquiredWorkers;
+
+        @Override
+        public boolean tryAcquireWorker() {
+            acquiredWorkers++;
+            return true;
+        }
+
+        @Override
+        public void executeWithAcquiredWorker(Runnable task) {
+            try {
+                task.run();
+            } finally {
+                releaseAcquiredWorker();
+            }
+        }
+
+        @Override
+        public void releaseAcquiredWorker() {
+            acquiredWorkers--;
+        }
+    }
+
     private static final class FakeTaskRepository extends OperationTaskRepository {
         private final Map<String, OperationTask> tasks = new LinkedHashMap<>();
         private final List<OperationTask> activeTasks = new ArrayList<>();
+        private final List<OperationTask> claimableTasks = new ArrayList<>();
         private OperationTask claimableTask;
         private int timeoutSweepCount;
         private int claimAttempts;
         private OperationTaskStatus blockedTransitionTarget;
+        private RuntimeException findActiveTasksFailure;
 
         FakeTaskRepository() {
             super(null, new ObjectMapper());
         }
 
         @Override
-        public List<OperationTask> findExpiredActiveTasks(LocalDateTime now) {
+        public synchronized List<OperationTask> findExpiredActiveTasks(LocalDateTime now) {
             timeoutSweepCount++;
             List<OperationTask> expired = new ArrayList<>();
-            for (OperationTask task : activeTasks) {
+            for (OperationTask task : activeSnapshot()) {
                 tasks.put(task.id(), task);
                 if (task.deadline() != null && task.deadline().isBefore(now)) {
                     expired.add(task);
@@ -356,25 +588,37 @@ class TaskRunnerContractTest {
         }
 
         @Override
-        public Optional<OperationTask> claimNextPending(LocalDateTime now) {
+        public synchronized Optional<OperationTask> claimNextPending(LocalDateTime now) {
             claimAttempts++;
-            if (claimableTask == null || !claimableTask.deadline().isAfter(now)) {
-                return Optional.empty();
+            if (claimableTask != null) {
+                claimableTasks.add(claimableTask);
+                claimableTask = null;
             }
-            OperationTask running = withStatus(claimableTask, OperationTaskStatus.RUNNING, null, now, null);
-            tasks.put(running.id(), running);
-            claimableTask = null;
-            return Optional.of(running);
+            for (int index = 0; index < claimableTasks.size(); index++) {
+                OperationTask candidate = claimableTasks.get(index);
+                if (candidate.deadline() != null && !candidate.deadline().isAfter(now)) {
+                    continue;
+                }
+                claimableTasks.remove(index);
+                OperationTask running = withStatus(candidate, OperationTaskStatus.RUNNING, null, now, null);
+                tasks.put(running.id(), running);
+                addOrReplaceActiveTask(running);
+                return Optional.of(running);
+            }
+            return Optional.empty();
         }
 
         @Override
-        public List<OperationTask> findActiveTasks() {
+        public synchronized List<OperationTask> findActiveTasks() {
+            if (findActiveTasksFailure != null) {
+                throw findActiveTasksFailure;
+            }
             activeTasks.forEach(task -> tasks.put(task.id(), task));
-            return List.copyOf(activeTasks);
+            return activeSnapshot();
         }
 
         @Override
-        public boolean transitionStatus(
+        public synchronized boolean transitionStatus(
                 String id,
                 OperationTaskStatus expectedStatus,
                 OperationTaskStatus targetStatus,
@@ -387,15 +631,64 @@ class TaskRunnerContractTest {
             if (task == null && claimableTask != null && claimableTask.id().equals(id)) {
                 task = claimableTask;
             }
+            if (task == null) {
+                task = claimableTasks.stream()
+                        .filter(candidate -> candidate.id().equals(id))
+                        .findFirst()
+                        .orElse(null);
+            }
             if (task == null || task.status() != expectedStatus) {
                 return false;
             }
-            tasks.put(id, withStatus(task, targetStatus, failureReason, targetStatus == OperationTaskStatus.RUNNING ? now : task.startedAt(), now));
+            OperationTask updated = withStatus(
+                    task,
+                    targetStatus,
+                    failureReason,
+                    targetStatus == OperationTaskStatus.RUNNING ? now : task.startedAt(),
+                    now);
+            tasks.put(id, updated);
+            if (isActive(updated.status())) {
+                addOrReplaceActiveTask(updated);
+            } else {
+                activeTasks.removeIf(activeTask -> activeTask.id().equals(id));
+            }
             return true;
         }
 
-        private OperationTask task(String id) {
-            return tasks.get(id);
+        private synchronized OperationTask task(String id) {
+            OperationTask task = tasks.get(id);
+            if (task != null) {
+                return task;
+            }
+            if (claimableTask != null && claimableTask.id().equals(id)) {
+                return claimableTask;
+            }
+            return claimableTasks.stream()
+                    .filter(candidate -> candidate.id().equals(id))
+                    .findFirst()
+                    .orElse(null);
+        }
+
+        private List<OperationTask> activeSnapshot() {
+            Map<String, OperationTask> snapshot = new LinkedHashMap<>();
+            for (OperationTask task : activeTasks) {
+                snapshot.put(task.id(), task);
+            }
+            for (OperationTask task : tasks.values()) {
+                if (isActive(task.status())) {
+                    snapshot.put(task.id(), task);
+                }
+            }
+            return List.copyOf(snapshot.values());
+        }
+
+        private void addOrReplaceActiveTask(OperationTask task) {
+            activeTasks.removeIf(activeTask -> activeTask.id().equals(task.id()));
+            activeTasks.add(task);
+        }
+
+        private boolean isActive(OperationTaskStatus status) {
+            return status == OperationTaskStatus.PENDING || status == OperationTaskStatus.RUNNING;
         }
 
         private OperationTask withStatus(
@@ -429,17 +722,17 @@ class TaskRunnerContractTest {
         }
 
         @Override
-        public List<OperationTaskStep> findByTaskId(String taskId) {
+        public synchronized List<OperationTaskStep> findByTaskId(String taskId) {
             return stepsByTask.getOrDefault(taskId, List.of());
         }
 
         @Override
-        public Optional<OperationTaskStep> findByTaskIdAndStepCode(String taskId, String stepCode) {
+        public synchronized Optional<OperationTaskStep> findByTaskIdAndStepCode(String taskId, String stepCode) {
             return findByTaskId(taskId).stream().filter(step -> step.stepCode().equals(stepCode)).findFirst();
         }
 
         @Override
-        public boolean transitionStatus(
+        public synchronized boolean transitionStatus(
                 String id,
                 OperationTaskStepStatus expectedStatus,
                 OperationTaskStepStatus targetStatus,
@@ -466,7 +759,7 @@ class TaskRunnerContractTest {
         }
 
         @Override
-        public int finalizeActiveStepsForTerminalTask(
+        public synchronized int finalizeActiveStepsForTerminalTask(
                 String taskId,
                 OperationTaskStatus terminalStatus,
                 String failureReason,
@@ -494,13 +787,13 @@ class TaskRunnerContractTest {
         }
 
         @Override
-        public boolean hasActiveSteps(String taskId) {
+        public synchronized boolean hasActiveSteps(String taskId) {
             return findByTaskId(taskId).stream()
                     .anyMatch(step -> step.status() == OperationTaskStepStatus.PENDING
                             || step.status() == OperationTaskStepStatus.RUNNING);
         }
 
-        private OperationTaskStep step(String id) {
+        private synchronized OperationTaskStep step(String id) {
             return stepsByTask.values().stream()
                     .flatMap(List::stream)
                     .filter(step -> step.id().equals(id))
@@ -508,7 +801,7 @@ class TaskRunnerContractTest {
                     .orElse(null);
         }
 
-        private void replace(OperationTaskStep replacement) {
+        private synchronized void replace(OperationTaskStep replacement) {
             List<OperationTaskStep> steps = new ArrayList<>(stepsByTask.get(replacement.taskId()));
             for (int i = 0; i < steps.size(); i++) {
                 if (steps.get(i).id().equals(replacement.id())) {

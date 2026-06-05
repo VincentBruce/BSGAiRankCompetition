@@ -8,6 +8,7 @@ import com.bsgai.clickhouseops.repository.task.OperationTaskStepRepository;
 import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Optional;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -19,6 +20,7 @@ public class TaskRunner {
     private final TaskStateMachine stateMachine;
     private final TaskRuntimeProperties properties;
     private final Clock clock;
+    private final TaskWorkerExecutor workerExecutor;
 
     public TaskRunner(
             OperationTaskRepository taskRepository,
@@ -26,20 +28,40 @@ public class TaskRunner {
             TaskHandlerRegistry handlerRegistry,
             TaskStateMachine stateMachine,
             TaskRuntimeProperties properties,
-            Clock clock) {
+            Clock clock,
+            TaskWorkerExecutor workerExecutor) {
         this.taskRepository = taskRepository;
         this.stepRepository = stepRepository;
         this.handlerRegistry = handlerRegistry;
         this.stateMachine = stateMachine;
         this.properties = properties;
         this.clock = clock;
+        this.workerExecutor = workerExecutor;
     }
 
     public void pollOnce() {
         LocalDateTime now = now();
         timeoutSweep(now);
         for (int workerIndex = 0; workerIndex < properties.getWorkerConcurrency(); workerIndex++) {
-            taskRepository.claimNextPending(now).ifPresent(this::executeClaimedTask);
+            if (!workerExecutor.tryAcquireWorker()) {
+                return;
+            }
+            Optional<OperationTask> task = claimNextPending();
+            if (task.isEmpty()) {
+                workerExecutor.releaseAcquiredWorker();
+                return;
+            }
+            OperationTask claimedTask = task.orElseThrow();
+            workerExecutor.executeWithAcquiredWorker(() -> executeClaimedTask(claimedTask));
+        }
+    }
+
+    private Optional<OperationTask> claimNextPending() {
+        try {
+            return taskRepository.claimNextPending(now());
+        } catch (RuntimeException exception) {
+            workerExecutor.releaseAcquiredWorker();
+            throw exception;
         }
     }
 

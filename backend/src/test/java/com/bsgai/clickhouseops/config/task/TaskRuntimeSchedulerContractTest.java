@@ -7,6 +7,7 @@ import com.bsgai.clickhouseops.repository.task.OperationTaskStepRepository;
 import com.bsgai.clickhouseops.task.TaskHandlerRegistry;
 import com.bsgai.clickhouseops.task.TaskRunner;
 import com.bsgai.clickhouseops.task.TaskStateMachine;
+import com.bsgai.clickhouseops.task.TaskWorkerExecutor;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
@@ -62,12 +63,28 @@ class TaskRuntimeSchedulerContractTest {
                     new TaskHandlerRegistry(List.of()),
                     new TaskStateMachine(),
                     properties,
-                    Clock.systemUTC());
+                    Clock.systemUTC(),
+                    new NoopTaskWorkerExecutor());
         }
 
         @Override
         public void pollOnce() {
             pollCount++;
+        }
+    }
+
+    private static final class NoopTaskWorkerExecutor implements TaskWorkerExecutor {
+        @Override
+        public boolean tryAcquireWorker() {
+            return false;
+        }
+
+        @Override
+        public void executeWithAcquiredWorker(Runnable task) {
+        }
+
+        @Override
+        public void releaseAcquiredWorker() {
         }
     }
 }

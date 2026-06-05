@@ -9,6 +9,8 @@ import com.bsgai.clickhouseops.repository.task.OperationTaskStepRepository;
 import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.List;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
@@ -16,6 +18,8 @@ import org.springframework.stereotype.Component;
 
 @Component
 public class OrphanTaskReconciler {
+
+    private static final Logger log = LoggerFactory.getLogger(OrphanTaskReconciler.class);
 
     private final OperationTaskRepository taskRepository;
     private final OperationTaskStepRepository stepRepository;
@@ -50,10 +54,15 @@ public class OrphanTaskReconciler {
 
     @EventListener(ApplicationReadyEvent.class)
     public void reconcileOnStartup() {
-        if (properties == null || properties.isEnabled()) {
-            reconcile();
+        try {
+            if (properties == null || properties.isEnabled()) {
+                reconcile();
+            }
+            startupGate.markReconciled();
+        } catch (RuntimeException exception) {
+            log.error("Task runtime startup reconciliation failed; polling remains disabled", exception);
+            throw exception;
         }
-        startupGate.markReconciled();
     }
 
     public void reconcile() {
