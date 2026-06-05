@@ -1,7 +1,7 @@
 # PHASE 02.05 SPEC - 集群创建稳定化走查
 
-- Version: `v0.2`
-- Status: `draft`
+- Version: `v1.0`
+- Status: `confirmed`
 - Depends on:
   - `docs/00_Master_Spec.md`
   - `docs/02_01_cluster_read_model.md`
@@ -10,6 +10,7 @@
   - `docs/02_04_a_cluster_create_planning_contract.md`
   - `docs/02_04_b_cluster_create_execution_contract.md`
 - Changelog:
+  - `v1.0` (2026-06-05, confirmed): 用户确认走查范围与验收口径，定稿为 02.04_B 完成后的创建链路稳定化 review phase。
   - `v0.2` (2026-06-05, draft): 补齐 review 依据、readiness 全 reader 一致性、重复提交幂等、复用错误码、mutation testing 口径与 staged scan 命令。
   - `v0.1` (2026-06-05, draft): 初版草案；定义 02.04_A / 02.04_B 完成后的创建链路代码走查、稳定化修复、门禁复核与交接边界。
 
