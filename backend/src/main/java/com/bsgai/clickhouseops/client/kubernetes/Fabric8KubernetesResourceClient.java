@@ -4,6 +4,7 @@ import io.fabric8.kubernetes.api.model.Event;
 import io.fabric8.kubernetes.api.model.GenericKubernetesResource;
 import io.fabric8.kubernetes.api.model.PersistentVolumeClaim;
 import io.fabric8.kubernetes.api.model.Pod;
+import io.fabric8.kubernetes.api.model.Secret;
 import io.fabric8.kubernetes.api.model.Service;
 import io.fabric8.kubernetes.client.KubernetesClient;
 import java.util.List;
@@ -36,6 +37,49 @@ final class Fabric8KubernetesResourceClient implements KubernetesResourceClient 
                 .withLabels(labels)
                 .list()
                 .getItems();
+    }
+
+    @Override
+    public GenericKubernetesResource applyGeneric(GenericKubernetesResource resource) {
+        return client.resource(resource)
+                .inNamespace(resource.getMetadata().getNamespace())
+                .createOrReplace();
+    }
+
+    @Override
+    public void deleteGeneric(KubernetesResourceRef ref) {
+        client.genericKubernetesResources(ref.apiVersion(), ref.kind())
+                .inNamespace(ref.namespace())
+                .withName(ref.name())
+                .delete();
+    }
+
+    @Override
+    public Secret getSecret(String namespace, String name) {
+        return client.secrets().inNamespace(namespace).withName(name).get();
+    }
+
+    @Override
+    public Secret applySecret(Secret secret) {
+        return client.secrets()
+                .inNamespace(secret.getMetadata().getNamespace())
+                .resource(secret)
+                .createOrReplace();
+    }
+
+    @Override
+    public void deleteSecret(String namespace, String name) {
+        client.secrets().inNamespace(namespace).withName(name).delete();
+    }
+
+    @Override
+    public Pod getPod(String namespace, String name) {
+        return client.pods().inNamespace(namespace).withName(name).get();
+    }
+
+    @Override
+    public void deletePod(String namespace, String name) {
+        client.pods().inNamespace(namespace).withName(name).delete();
     }
 
     @Override

@@ -1,6 +1,7 @@
 package com.bsgai.clickhouseops.client.kubernetes;
 
 import com.bsgai.clickhouseops.client.common.ExternalExceptionSanitizer;
+import com.bsgai.clickhouseops.client.common.ExternalErrorType;
 import com.bsgai.clickhouseops.client.common.ExternalSystem;
 import com.bsgai.clickhouseops.client.common.ExternalSystemException;
 import com.bsgai.clickhouseops.config.external.KubernetesExternalProperties;
@@ -14,6 +15,7 @@ import io.fabric8.kubernetes.api.model.OwnerReference;
 import io.fabric8.kubernetes.api.model.PersistentVolumeClaim;
 import io.fabric8.kubernetes.api.model.Pod;
 import io.fabric8.kubernetes.api.model.Quantity;
+import io.fabric8.kubernetes.api.model.Secret;
 import io.fabric8.kubernetes.api.model.Service;
 import io.fabric8.kubernetes.api.model.ServicePort;
 import io.fabric8.kubernetes.client.Config;
@@ -199,6 +201,109 @@ public class Fabric8KubernetesAdapter implements KubernetesAdapter {
         }
     }
 
+    @Override
+    public KubernetesOperationResult applyUnitSet(KubernetesUnitSetApplyRequest request) {
+        try {
+            KubernetesResourceRef ref = unitSetRef(request);
+            GenericKubernetesResource existing = readGenericTarget(ref);
+            if (existing != null && !isOwnedByControlPlane(existing, request.clusterId())) {
+                return operationResult(KubernetesOperationStatus.OWNERSHIP_MISMATCH, UNITSET_KIND, request.namespace(), request.name());
+            }
+            resourceClient().applyGeneric(toUnitSetResource(request));
+            return operationResult(KubernetesOperationStatus.APPLIED, UNITSET_KIND, request.namespace(), request.name());
+        } catch (ExternalSystemException exception) {
+            throw exception;
+        } catch (Exception exception) {
+            throw KubernetesExceptionMapper.map(exception);
+        }
+    }
+
+    @Override
+    public KubernetesOperationResult deleteUnitSet(KubernetesUnitSetDeleteRequest request) {
+        try {
+            KubernetesResourceRef ref = new KubernetesResourceRef(
+                    request.clusterId(),
+                    UNITSET_KIND,
+                    request.apiVersion(),
+                    request.name(),
+                    request.namespace(),
+                    null);
+            GenericKubernetesResource existing = readGenericTarget(ref);
+            if (existing == null) {
+                return operationResult(KubernetesOperationStatus.NOT_FOUND, UNITSET_KIND, request.namespace(), request.name());
+            }
+            if (!isOwnedByControlPlane(existing, request.clusterId())) {
+                return operationResult(KubernetesOperationStatus.OWNERSHIP_MISMATCH, UNITSET_KIND, request.namespace(), request.name());
+            }
+            KubernetesOperationStatus status = deleteGenericTarget(ref)
+                    ? KubernetesOperationStatus.DELETED
+                    : KubernetesOperationStatus.NOT_FOUND;
+            return operationResult(status, UNITSET_KIND, request.namespace(), request.name());
+        } catch (ExternalSystemException exception) {
+            throw exception;
+        } catch (Exception exception) {
+            throw KubernetesExceptionMapper.map(exception);
+        }
+    }
+
+    @Override
+    public KubernetesOperationResult applySecret(KubernetesSecretApplyRequest request) {
+        try {
+            Secret existing = readSecretTarget(request.namespace(), request.name());
+            if (existing != null && !isOwnedByControlPlane(existing, request.clusterId())) {
+                return operationResult(KubernetesOperationStatus.OWNERSHIP_MISMATCH, "Secret", request.namespace(), request.name());
+            }
+            resourceClient().applySecret(toSecretResource(request));
+            return operationResult(KubernetesOperationStatus.APPLIED, "Secret", request.namespace(), request.name());
+        } catch (ExternalSystemException exception) {
+            throw sanitizeSecretException(exception, request);
+        } catch (Exception exception) {
+            throw sanitizeSecretException(KubernetesExceptionMapper.map(exception), request);
+        }
+    }
+
+    @Override
+    public KubernetesOperationResult deleteSecret(KubernetesSecretDeleteRequest request) {
+        try {
+            Secret existing = readSecretTarget(request.namespace(), request.name());
+            if (existing == null) {
+                return operationResult(KubernetesOperationStatus.NOT_FOUND, "Secret", request.namespace(), request.name());
+            }
+            if (!isOwnedByControlPlane(existing, request.clusterId())) {
+                return operationResult(KubernetesOperationStatus.OWNERSHIP_MISMATCH, "Secret", request.namespace(), request.name());
+            }
+            KubernetesOperationStatus status = deleteSecretTarget(request.namespace(), request.name())
+                    ? KubernetesOperationStatus.DELETED
+                    : KubernetesOperationStatus.NOT_FOUND;
+            return operationResult(status, "Secret", request.namespace(), request.name());
+        } catch (ExternalSystemException exception) {
+            throw exception;
+        } catch (Exception exception) {
+            throw KubernetesExceptionMapper.map(exception);
+        }
+    }
+
+    @Override
+    public KubernetesOperationResult deletePod(KubernetesPodDeleteRequest request) {
+        try {
+            Pod existing = readPodTarget(request.namespace(), request.name());
+            if (existing == null) {
+                return operationResult(KubernetesOperationStatus.NOT_FOUND, "Pod", request.namespace(), request.name());
+            }
+            if (!isOwnedByControlPlane(existing, request.clusterId())) {
+                return operationResult(KubernetesOperationStatus.OWNERSHIP_MISMATCH, "Pod", request.namespace(), request.name());
+            }
+            KubernetesOperationStatus status = deletePodTarget(request.namespace(), request.name())
+                    ? KubernetesOperationStatus.DELETED
+                    : KubernetesOperationStatus.NOT_FOUND;
+            return operationResult(status, "Pod", request.namespace(), request.name());
+        } catch (ExternalSystemException exception) {
+            throw exception;
+        } catch (Exception exception) {
+            throw KubernetesExceptionMapper.map(exception);
+        }
+    }
+
     synchronized KubernetesClient client() {
         if (client == null) {
             client = createClient();
@@ -219,6 +324,186 @@ public class Fabric8KubernetesAdapter implements KubernetesAdapter {
             return fixedResourceClient;
         }
         return new Fabric8KubernetesResourceClient(client());
+    }
+
+    private KubernetesResourceRef unitSetRef(KubernetesUnitSetApplyRequest request) {
+        return new KubernetesResourceRef(
+                request.clusterId(),
+                UNITSET_KIND,
+                request.apiVersion(),
+                request.name(),
+                request.namespace(),
+                request.component().sourceValue());
+    }
+
+    private GenericKubernetesResource readGenericTarget(KubernetesResourceRef ref) {
+        try {
+            return resourceClient().getGeneric(ref);
+        } catch (Exception exception) {
+            if (isNotFound(exception)) {
+                return null;
+            }
+            throw exception;
+        }
+    }
+
+    private Secret readSecretTarget(String namespace, String name) {
+        try {
+            return resourceClient().getSecret(namespace, name);
+        } catch (Exception exception) {
+            if (isNotFound(exception)) {
+                return null;
+            }
+            throw exception;
+        }
+    }
+
+    private boolean deleteGenericTarget(KubernetesResourceRef ref) {
+        try {
+            resourceClient().deleteGeneric(ref);
+            return true;
+        } catch (Exception exception) {
+            if (isNotFound(exception)) {
+                return false;
+            }
+            throw exception;
+        }
+    }
+
+    private boolean deleteSecretTarget(String namespace, String name) {
+        try {
+            resourceClient().deleteSecret(namespace, name);
+            return true;
+        } catch (Exception exception) {
+            if (isNotFound(exception)) {
+                return false;
+            }
+            throw exception;
+        }
+    }
+
+    private boolean deletePodTarget(String namespace, String name) {
+        try {
+            resourceClient().deletePod(namespace, name);
+            return true;
+        } catch (Exception exception) {
+            if (isNotFound(exception)) {
+                return false;
+            }
+            throw exception;
+        }
+    }
+
+    private Pod readPodTarget(String namespace, String name) {
+        try {
+            return resourceClient().getPod(namespace, name);
+        } catch (Exception exception) {
+            if (isNotFound(exception)) {
+                return null;
+            }
+            throw exception;
+        }
+    }
+
+    private boolean isNotFound(Exception exception) {
+        if (exception instanceof ExternalSystemException externalException) {
+            return externalException.getType() == ExternalErrorType.NOT_FOUND;
+        }
+        return KubernetesExceptionMapper.map(exception).getType() == ExternalErrorType.NOT_FOUND;
+    }
+
+    private GenericKubernetesResource toUnitSetResource(KubernetesUnitSetApplyRequest request) {
+        GenericKubernetesResource resource = new GenericKubernetesResource();
+        resource.setApiVersion(request.apiVersion());
+        resource.setKind(UNITSET_KIND);
+        resource.setMetadata(operationMetadata(
+                request.namespace(),
+                request.name(),
+                managedLabels(request.clusterId(), request.clusterName(), request.component()),
+                request.annotations()));
+        resource.setAdditionalProperty("spec", request.spec());
+        return resource;
+    }
+
+    private Secret toSecretResource(KubernetesSecretApplyRequest request) {
+        Secret secret = new Secret();
+        secret.setApiVersion("v1");
+        secret.setKind("Secret");
+        secret.setType("Opaque");
+        secret.setMetadata(operationMetadata(
+                request.namespace(),
+                request.name(),
+                managedLabels(request.clusterId(), request.clusterName(), request.component()),
+                request.annotations()));
+        if (!request.stringData().isEmpty()) {
+            secret.setStringData(request.stringData());
+        }
+        if (!request.data().isEmpty()) {
+            secret.setData(request.data());
+        }
+        return secret;
+    }
+
+    private ObjectMeta operationMetadata(
+            String namespace,
+            String name,
+            Map<String, String> labels,
+            Map<String, String> annotations) {
+        ObjectMeta metadata = new ObjectMeta();
+        metadata.setNamespace(namespace);
+        metadata.setName(name);
+        metadata.setLabels(labels);
+        metadata.setAnnotations(annotations);
+        return metadata;
+    }
+
+    private Map<String, String> managedLabels(
+            String clusterId,
+            String clusterName,
+            KubernetesResourceComponent component) {
+        Map<String, String> labels = new LinkedHashMap<>();
+        labels.put(KubernetesLabels.CLUSTER_ID, clusterId);
+        labels.put(KubernetesLabels.CLUSTER_NAME, clusterName);
+        labels.put(KubernetesLabels.COMPONENT, component.sourceValue());
+        labels.put(KubernetesLabels.MANAGED_BY, KubernetesLabels.MANAGED_BY_VALUE);
+        return labels;
+    }
+
+    private boolean isOwnedByControlPlane(io.fabric8.kubernetes.api.model.HasMetadata resource, String clusterId) {
+        ObjectMeta metadata = metadata(resource);
+        Map<String, String> labels = metadata.getLabels() == null ? Map.of() : metadata.getLabels();
+        return KubernetesLabels.MANAGED_BY_VALUE.equals(labels.get(KubernetesLabels.MANAGED_BY))
+                && clusterId.equals(labels.get(KubernetesLabels.CLUSTER_ID));
+    }
+
+    private KubernetesOperationResult operationResult(
+            KubernetesOperationStatus status,
+            String kind,
+            String namespace,
+            String name) {
+        return new KubernetesOperationResult(status, kind, namespace, name);
+    }
+
+    private ExternalSystemException sanitizeSecretException(
+            ExternalSystemException exception,
+            KubernetesSecretApplyRequest request) {
+        String message = exception.getMessage();
+        if (containsSecretValue(message, request.stringData()) || containsSecretValue(message, request.data())) {
+            return ExternalSystemException.of(
+                    ExternalSystem.KUBERNETES,
+                    exception.getType(),
+                    "Kubernetes credential resource operation failed.");
+        }
+        return exception;
+    }
+
+    private boolean containsSecretValue(String message, Map<String, String> values) {
+        if (message == null || values.isEmpty()) {
+            return false;
+        }
+        return values.values().stream()
+                .filter(value -> value != null && !value.isBlank())
+                .anyMatch(message::contains);
     }
 
     private KubernetesClient createClient() {
