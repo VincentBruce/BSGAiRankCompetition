@@ -1,8 +1,9 @@
 # PHASE 02.08 SPEC - 诊断后端纵切
 
-- Version: `v1.1`
+- Version: `v1.2`
 - Status: `implemented`
 - Changelog:
+  - `v1.2` (2026-06-06, implemented): 回写实现后的文档同步项：说明 diagnosis reconciler 30s 周期性兜底、`status` / `verdict` 双向不变量，以及列表在 finalize 前 `itemCounts=0/0/0`。
   - `v1.1` (2026-06-06, implemented): 完成诊断后端纵切，实现 V3 diagnosis 表、提交/历史列表/详情查询 API、`HEALTH_DIAGNOSIS` handler、6 个固定检查项与 diagnosis lifecycle reconciler，并通过 `./mvnw verify`。
   - `v1.0` (2026-06-05, confirmed): 用户确认诊断后端纵切作为单个完整 phase 实现，锁定任务化诊断、V3 诊断表、6 个固定检查项、错误语义与验收范围。
   - `v0.3` (2026-06-05, draft): 明确 credential 前置失败分支使用 `COLLECTION_FAILED` source，并统一 reconciler 终态迁移写 `finished_at`。
@@ -148,6 +149,7 @@ Constraints:
 
 - `status` CHECK：`PENDING` / `RUNNING` / `SUCCEEDED` / `FAILED` / `TIMEOUT`
 - `verdict` CHECK：`PASS` / `WARN` / `FAIL`
+- `status` / `verdict` CHECK：`status=SUCCEEDED` 时 `verdict` 必须非空；`status<>SUCCEEDED` 时 `verdict` 必须为空。
 - `task_id` unique。
 - index：`(cluster_id, created_at)`。
 - no physical FK。
@@ -155,7 +157,7 @@ Constraints:
 
 Rules:
 
-- `verdict` 只有 `status=SUCCEEDED` 时允许非空。
+- `verdict` 仅在 `status=SUCCEEDED` 时非空；所有非 `SUCCEEDED` 状态必须保持 `verdict=null`。
 - `summary_json` 只保存计数与 reason summary，不保存 raw external response。
 - 插入 run 前必须以 `clusters.id` 主键 `SELECT ... FOR UPDATE` 锁父行。
 - 父 cluster 不存在或 `deleted_at` 非空时拒绝提交新诊断。
@@ -275,6 +277,7 @@ Rules:
 - 默认按 `createdAt desc, id desc` 排序。
 - 不返回 item 明细。
 - 不返回 task params。
+- 列表为避免 N+1 不加载 item 明细；run finalize 前 `summary_json` 为空时，`itemCounts` 返回 `0/0/0`。
 - cluster 不存在或已删除：`-404101`。
 - list 是活动 cluster 视图，已删除 cluster 返回 `-404101`。
 
@@ -542,6 +545,10 @@ Task timeout:
 Startup order:
 
 - 必须在 02.02 `OrphanTaskReconciler` 之后执行。
+
+Cadence:
+
+- 除 startup 执行外，还必须通过 `TaskRuntimeStartupGate` 闸控做 30s 周期性兜底 reconcile；startup gate 未完成时跳过。
 
 Rules:
 
