@@ -1,8 +1,8 @@
 # PHASE 02.04 VALIDATION SPEC - 凭据引导验证
 
-- Version: `v0.5`
+- Version: `v0.6`
 - Status: `implemented`
-- Decision: `BLOCKED`
+- Decision: `CONFIG_INJECTION`
 - Depends on:
   - `docs/00_Master_Spec.md`
   - `docs/02_04_a_cluster_create_planning_contract.md`
@@ -33,6 +33,7 @@
   - `v0.3` (2026-06-05, confirmed): 用户确认验证门可执行；允许进入凭据引导验证，A/B 仍保持 draft 等待验证结果回填。
   - `v0.4` (2026-06-05, implemented): 完成首次凭据引导验证；因无可用 disposable K8s runtime 证据，决策为 `BLOCKED`。
   - `v0.5` (2026-06-05, implemented): 按 reference 源码复盘修正静态结论；确认存在不修改 UPMIO base source 的候选 `CONFIG_INJECTION` 路径，但仍缺少逐副本 runtime evidence，最终决策保持 `BLOCKED`。
+  - `v0.6` (2026-06-05, implemented): 在本地 disposable Kind / UPMIO 环境完成逐副本 runtime smoke test；确认预创建 config-template 的 `CONFIG_INJECTION` 可用，最终决策改为 `CONFIG_INJECTION`。
 
 ---
 
@@ -111,7 +112,7 @@ draft -> confirmed -> implemented
 - Redis package 已存在通过 `extraVolume` annotation 获取 Secret 名并在模板中 `secretRead` + hash 写认证配置的同类模式。
 - ClickHouse 官方配置文档说明用户配置默认可拆分到 `users.d`，且用户配置支持 `password_sha256_hex`。
 
-这些事实修正了 v0.4 的静态结论：当前 reference 存在不修改 UPMIO base source 的候选 `CONFIG_INJECTION` 路径，但尚未取得 UPMIO runtime 下逐副本正反向登录证据。
+这些事实修正了 v0.4 的静态结论：当前 reference 存在不修改 UPMIO base source 的 `CONFIG_INJECTION` 路径，且 v0.6 已通过 UPMIO runtime 下逐副本正反向登录证据验证。
 
 `受控配置` 只允许指控制面通过 UnitSet spec 创建的 env、extraVolume、Secret 挂载或本项目自有资源组合；不包括编辑 package 模板或修改 UPMIO base source。若必须修改 base source 才能注入密码，决策必须为 `BLOCKED`。
 
@@ -121,8 +122,9 @@ Candidate `CONFIG_INJECTION` paths:
    - Target name: `{clickHouseUnitSetName}-config-template`.
    - Required annotation: `kubectl.kubernetes.io/default-container-version=26.3.9.8`.
    - Template source: read the installed package config-template from the manager namespace at runtime and apply a controlled XML transform; do not copy reference implementation code into this repository.
-   - User model: keep `default` loopback-only for base readiness; add an admin user whose `password_sha256_hex` is rendered by unit-agent from the pre-created credential Secret via `secretRead` + `sha256sum`.
+   - User model: keep `default` loopback-only with `no_password` for base readiness; add an admin user whose `password_sha256_hex` is rendered by unit-agent from the pre-created credential Secret via `secretRead` + `sha256sum`.
    - Sensitive boundary: password itself remains only in K8s Secret; rendered ClickHouse config may contain only the derived password hash and must be treated as sensitive runtime config.
+   - Runtime compatibility transform: provide a writable `LOG_MOUNT` for ClickHouse / Keeper package templates and remove the package value line for unsupported ClickHouse setting `max_concurrent_queries`.
 2. Secondary candidate: mount a controlled `users.d` directory through UnitSet `extraVolume`.
    - This avoids replacing the full ClickHouse package template.
    - It still needs runtime proof that the packaged ClickHouse process loads the mounted `users.d` directory with the current custom `--config-file` path.
@@ -249,34 +251,56 @@ Evidence:
   - `template_funcs.go` exposes `secretRead` and `sha256sum`; `config/impl.go` renders the template to `CONFIG_PATH`.
   - Redis package demonstrates the same base pattern of Secret-backed template rendering through `secretRead` and hashing.
   - ClickHouse official documentation confirms `users.d` is a supported user-configuration split directory and `password_sha256_hex` is a supported user credential form.
-  - No runtime evidence has yet proven either candidate on the packaged UPMIO ClickHouse UnitSet.
-- Runtime availability review:
-  - `kubectl` client exists locally.
-  - Non-mutating Kubernetes API probes failed to reach the configured API server; output was sanitized and no kubeconfig, token, Secret data, password, JDBC credential, complete JDBC URL, or complete connection string was recorded.
-  - No disposable namespace or disposable cluster could be created or verified.
-  - Runtime evidence status: `runtime evidence unavailable`.
+- Disposable runtime setup:
+  - Local Kind cluster: `upmio-credential-lab`.
+  - UPMIO manager namespace: `upm-system`.
+  - Smoke namespace: `upmio-cred-smoke`.
+  - Smoke service group name: `ch-cred-smoke`.
+  - Installed `unit-operator` and ClickHouse / Keeper package charts from `docs/reference/` without modifying reference files or UPMIO base source.
+  - Added local helper scripts under `scripts/upmio-disposable/` for future bootstrap, image prepull/load, credential verification, and cleanup.
+- Runtime compatibility notes:
+  - `unit-operator` requires webhook serving cert files even when admission webhook resources are disabled; disposable bootstrap creates a local self-signed TLS Secret.
+  - Unit Pods require `{namespace}-serviceaccount`; disposable verification pre-creates the namespace ServiceAccount / Role / RoleBinding.
+  - Kind requires a usable StorageClass; disposable verification resolves the default StorageClass and writes it into UnitSet storage.
+  - `unit-agent` requires `AES_SECRET_KEY`; disposable verification creates a smoke-only AES Secret and injects it through UnitSet env.
+  - ClickHouse / Keeper package templates require `LOG_MOUNT`; disposable verification adds `log` emptyDir mounts.
+  - ClickHouse `26.3.9.8` rejects package value `max_concurrent_queries`; disposable verification removes that setting from the controlled config-template transform.
+- Runtime smoke test:
+  - Strategy under test: pre-created `{clickHouseUnitSetName}-config-template` ConfigMap with annotation `kubectl.kubernetes.io/default-container-version=26.3.9.8`.
+  - Credential Secret was created before the ClickHouse UnitSet.
+  - ClickHouse config kept `default` loopback-only with `no_password` for local readiness.
+  - ClickHouse config added remote admin user whose `password_sha256_hex` was rendered from the credential Secret through `secretRead` + `sha256sum`.
+  - Keeper UnitSet ready: `3/3`.
+  - ClickHouse UnitSet ready: `2/2`.
+  - Disposable client pod verified both ClickHouse replica services.
+- Per-replica credential evidence:
+  - `replica-0 generated password login: success`
+  - `replica-0 admin empty password login: rejected`
+  - `replica-0 default empty password login: rejected`
+  - `replica-1 generated password login: success`
+  - `replica-1 admin empty password login: rejected`
+  - `replica-1 default empty password login: rejected`
+  - Smoke namespace cleanup: `upmio-cred-smoke` deleted.
+  - Disposable UPMIO environment retained for reuse: `unit-operator` running in `upm-system`.
 - Strategy evidence result:
-  - `CONFIG_INJECTION`: candidate exists, but not proven. Source review supports a no-base-modification path through pre-created config-template ConfigMap or controlled `users.d` extraVolume, but no runtime smoke test evidence exists.
-  - `SQL_BOOTSTRAP`: not proven. No per-replica generated-password login success evidence exists, and no per-replica empty-password rejection evidence exists.
-  - Sensitive boundary: maintained during validation; no password, Secret data, JDBC credential, kubeconfig, token, complete JDBC URL, or complete connection string was recorded.
+  - `CONFIG_INJECTION`: proven for the pre-created config-template path.
+  - `SQL_BOOTSTRAP`: not proven. No SQL-bootstrap-specific per-replica generated-password login success evidence or empty-password rejection evidence exists.
+  - Sensitive boundary: committed docs/scripts do not contain password, Secret data, JDBC credential, kubeconfig, token, complete JDBC URL, or complete connection string.
 
 ---
 
 ## 8. Final Decision
 
-Decision: `BLOCKED`
+Decision: `CONFIG_INJECTION`
 
 Impact:
 
-- 02.04_A and 02.04_B must remain `draft`.
-- 02.04_A/B must not enter implementation for credential bootstrap or cluster create execution.
-- Current UPMIO base package/reference set exposes candidate injection points, but no safe initial credential closed loop has been proven under Master Spec §3.6 because runtime evidence is unavailable.
-- To unblock 02.04_A/B, one of the following must happen:
-  - provide a disposable K8s environment and prove the preferred `CONFIG_INJECTION` candidate with per-replica positive and negative login evidence; or
-  - provide a disposable K8s environment and prove the secondary `users.d` candidate with per-replica positive and negative login evidence plus an accepted sensitive-hash boundary; or
-  - provide a disposable K8s environment and prove a SQL bootstrap strategy with per-replica positive and negative login evidence; or
-  - if both no-base-modification candidates fail, adjust the base ClickHouse package to support a verified Secret/config injection path, then re-run this validation with disposable runtime evidence; or
-  - explicitly reopen the sealed credential decision with the user.
+- 02.04_A and 02.04_B may move from `draft` to `confirmed` if no other unresolved gate remains.
+- 02.04_A must plan the credential Secret and ClickHouse config-template ConfigMap before the ClickHouse UnitSet.
+- 02.04_B must execute `WRITE_CREDENTIAL_SECRET` and `APPLY_CLICKHOUSE_CONFIG_TEMPLATE` before `CREATE_CLICKHOUSE_UNITSET`.
+- `APPLY_INITIAL_CREDENTIAL_SQL` is rejected as the current strategy and must not be implemented for initial credential bootstrap.
+- Password remains only in K8s Secret. Runtime rendered password hash exists only inside ClickHouse config runtime resources and must not enter DB, API response, task params, step result, failureReason, or logs.
+- `default` must remain loopback-only with `no_password`; remote control-plane login must use the generated-password admin user.
 
 ---
 
@@ -294,6 +318,6 @@ Impact:
 
 ## 10. Current Conclusion
 
-当前静态 reference 已证明存在不修改 UPMIO base source 的候选配置注入面，但不能替代 disposable runtime smoke test。
+当前结论：预创建 config-template 的 `CONFIG_INJECTION` 已在 disposable UPMIO runtime 中通过逐副本验证。
 
-本 spec 的当前结论是：02.04_A/B 暂不能 confirmed；必须先取得逐副本 generated password login success 与 empty password login rejected 的 runtime evidence，再将 `Decision` 从 `BLOCKED` 改为已验证策略。
+02.04_A/B 可按该策略回填并进入 confirmed；后续实现不得改用 SQL bootstrap，除非重新执行本验证 spec 并更新 Decision。

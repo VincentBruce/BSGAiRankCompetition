@@ -1,7 +1,7 @@
 # PHASE 02.04_B SPEC - 集群创建执行契约
 
-- Version: `v0.6`
-- Status: `draft`
+- Version: `v0.7`
+- Status: `confirmed`
 - Depends on:
   - `docs/01_02_backend_contract_foundation.md`
   - `docs/01_03_persistence_foundation.md`
@@ -22,6 +22,7 @@
   - `v0.4` (2026-06-05, draft): 将 `02_04_credential_bootstrap_validation.md` 设为 confirmed 前置依赖，凭据步骤必须按验证决策回填后才能定稿。
   - `v0.5` (2026-06-05, draft): 回填凭据引导验证结论 `BLOCKED`；02.04_B 继续保持 draft，CREATE handler 不得实现 credential steps。
   - `v0.6` (2026-06-05, draft): 按 reference 源码复盘修正阻断原因；记录候选 `CONFIG_INJECTION` 路径，但因缺 runtime evidence 继续保持 draft。
+  - `v0.7` (2026-06-05, confirmed): 回填 runtime smoke test 结论 `CONFIG_INJECTION`；锁定 Secret/config-template 前置执行顺序，允许进入实现。
 
 ---
 
@@ -36,8 +37,8 @@ Phase 02.04_B 的目标是交付集群创建后端纵切。
 3. 创建前 preflight；
 4. `clusters` / `cluster_resources` / `operation_tasks` 提交；
 5. `OperationTaskType.CREATE` handler；
-6. Keeper ready 后创建 ClickHouse；
-7. ClickHouse ready 后执行已验证的初始凭据引导策略；
+6. Keeper ready 后写入 credential Secret 并 apply ClickHouse config-template；
+7. ClickHouse ready 后逐副本验证初始凭据；
 8. 创建成功 / 失败 lifecycle 收口。
 
 本阶段不交付前端页面。
@@ -58,9 +59,11 @@ Phase 02.04_B 的目标是交付集群创建后端纵切。
 - 通过 `TaskCommandService` 创建 CREATE task。
 - 执行 Keeper UnitSet apply。
 - 等待 Keeper UnitSet ready。
+- 写入 credential Secret。
+- Apply ClickHouse config-template ConfigMap。
 - 执行 ClickHouse UnitSet apply。
 - 等待 ClickHouse UnitSet ready。
-- 在 §8 gate 通过后，执行已验证的初始凭据引导策略。
+- 逐副本验证 generated password login success 与 empty password rejected。
 - 成功后更新 lifecycle 为 `RUNNING`。
 - 失败 / timeout / orphan 后更新 lifecycle 为 `CREATE_FAILED`。
 - 新增 API / service / handler / repository contract tests。
@@ -103,9 +106,9 @@ Phase 02 全部为后端接口阶段。02.04_B 只交付创建集群后端能力
 - 创建 ClickHouse 前必须先等待 Keeper ready。
 - 初始密码自动生成。
 - K8s Secret 是密码唯一存储位置。
-- 当前 reference 尚不能证明 `ALTER USER default` 可用于初始凭据引导。
-- 当前 reference 尚不能证明 ClickHouse access storage 会在各副本间复制。
-- 当前 reference 已证明存在候选 `CONFIG_INJECTION` 注入面，但尚无 disposable runtime evidence。
+- 初始凭据引导策略已锁定为预创建 config-template 的 `CONFIG_INJECTION`。
+- `ALTER USER default` / SQL bootstrap 不属于当前策略。
+- ClickHouse access storage 复制不作为初始凭据一致性的依赖。
 - DB、日志、异常、API response、task params、step result 不得保存密码明文、密文、hash 或历史。
 - Task params 不比较幂等差异；同 cluster active CREATE task 由 02.02 返回已有 task。
 - UnitSet readiness 字段必须使用 `spec.units` 与 `status.readyUnits`。
@@ -350,17 +353,19 @@ Steps:
 | --- | --- | --- |
 | 1 | `CREATE_KEEPER_UNITSET` | 调用 02.03 `applyUnitSet(keeper)` |
 | 2 | `WAIT_KEEPER_READY` | 等待 Keeper UnitSet ready |
-| 3 | `CREATE_CLICKHOUSE_UNITSET` | 调用 02.03 `applyUnitSet(clickhouse)` |
-| 4 | `WAIT_CLICKHOUSE_READY` | 等待 ClickHouse UnitSet ready |
-| 5 | `APPLY_INITIAL_CREDENTIAL_SQL` | provisional；§8 gate 通过后确认或替换 |
-| 6 | `WRITE_CREDENTIAL_SECRET` | provisional；§8 gate 通过后确认或替换 |
-| 7 | `MARK_CLUSTER_RUNNING` | 更新 cluster lifecycle 为 `RUNNING` |
+| 3 | `WRITE_CREDENTIAL_SECRET` | 生成初始密码并写入 `{clusterName}-credentials` Secret |
+| 4 | `APPLY_CLICKHOUSE_CONFIG_TEMPLATE` | 从运行时 package template 派生并 apply `{clusterName}-clickhouse-config-template` |
+| 5 | `CREATE_CLICKHOUSE_UNITSET` | 调用 02.03 `applyUnitSet(clickhouse)` |
+| 6 | `WAIT_CLICKHOUSE_READY` | 等待 ClickHouse UnitSet ready |
+| 7 | `VERIFY_CLICKHOUSE_CREDENTIAL` | 逐副本验证 generated password 成功、empty password 拒绝 |
+| 8 | `MARK_CLUSTER_RUNNING` | 更新 cluster lifecycle 为 `RUNNING` |
 
 Credential steps rule:
 
-- 步骤 5 / 6 受 §8 credential bootstrap gate 约束。
-- §8 gate 通过后，步骤 5 / 6 允许被确认、替换或重排。
-- §8 gate 通过前，不得实现步骤 5 / 6，不得进入 confirmed。
+- 已验证策略为 `CONFIG_INJECTION`。
+- `WRITE_CREDENTIAL_SECRET` 必须先于 `APPLY_CLICKHOUSE_CONFIG_TEMPLATE`。
+- `APPLY_CLICKHOUSE_CONFIG_TEMPLATE` 必须先于 `CREATE_CLICKHOUSE_UNITSET`。
+- `APPLY_INITIAL_CREDENTIAL_SQL` 不得实现。
 
 Step result:
 
@@ -368,7 +373,7 @@ Step result:
 - 不返回 SQL text。
 - 不返回 raw manifest。
 - 可以返回 `operationStatus`、`expectedReplicas`、`readyReplicas`、`lifecyclePhase` 等非敏感事实。
-- §8 gate 通过前，本 handler 不得实现 credential steps，也不得进入 confirmed。
+- `VERIFY_CLICKHOUSE_CREDENTIAL` 只返回脱敏认证结论，不返回 password、Secret data、JDBC credential、完整 JDBC URL 或完整连接串。
 
 ---
 
@@ -417,7 +422,7 @@ Rules:
 
 ### 8.1 Validation decision
 
-`docs/02_04_credential_bootstrap_validation.md` 的最终决策为 `BLOCKED`。
+`docs/02_04_credential_bootstrap_validation.md` 的最终决策为 `CONFIG_INJECTION`。
 
 Evidence summary:
 
@@ -428,28 +433,31 @@ Evidence summary:
 - unit-agent 模板函数支持 `secretRead` 与 `sha256sum`，并具备同 namespace 读取 Secret 的 RBAC；
 - UnitSet config-template ConfigMap 可在 ClickHouse UnitSet apply 前由控制面预创建；版本 annotation 匹配时 operator 不会覆盖；
 - ClickHouse 官方配置语义支持 `users.d` 和 `password_sha256_hex`，因此 `extraVolume` 挂载用户配置也是候选路径；
-- 当前 ClickHouse readiness 使用本地无显式密码 client，因此候选配置注入应保留 loopback-only default 用户用于健康检查，并新增生成密码 admin 用户用于远程控制面访问；
-- 配置模板未验证复制型 access storage，Keeper 接线不等价于 access control 复制；
-- 当前环境没有可用 disposable K8s runtime evidence，未取得逐副本 generated password login success 与 empty password login rejected 证据。
+- 当前 ClickHouse readiness 使用本地无显式密码 client，因此配置注入保留 loopback-only `default` 用户用于健康检查，并新增生成密码 `admin` 用户用于远程控制面访问；
+- disposable Kind / UPMIO runtime 已证明预创建 config-template 策略可让全部 ClickHouse 副本使用同一管理员密码，且空密码远程登录逐副本均被拒绝；
+- runtime 验证还确认 package 需要 `LOG_MOUNT`、unit-agent `AES_SECRET_KEY`、namespace ServiceAccount / RBAC、StorageClass 与去除不兼容 setting `max_concurrent_queries`。
 
 由此可得：
 
-- 不能假设 `ALTER USER default ...` 可修改配置文件中的 `default` 用户；
-- 不能假设只连接 `clickhouse-0` 修改密码会同步到全部副本；
-- 不能在未验证前把 Secret 写入视为“密码已生效”。
-- 可以把预创建 config-template 或 `users.d` extraVolume 作为候选 `CONFIG_INJECTION` 做 runtime smoke test。
-- 不能在缺少 runtime evidence 时选择 `CONFIG_INJECTION` 或 `SQL_BOOTSTRAP` 作为当前实现策略。
+- 不使用 SQL bootstrap；
+- 不连接 `clickhouse-0` 执行 `ALTER USER default ...`；
+- 不能仅把 Secret 写入视为“密码已生效”，必须在 ClickHouse ready 后执行逐副本 credential verification。
+- 不能保留远程无密码 `default` 管理员访问。
 
 ### 8.2 Confirmed gate result
 
-本 spec 当前不得进入 `confirmed`。
+本 spec 可以进入 `confirmed`。
 
-Unblock conditions:
+Required execution order:
 
-1. 提供 disposable K8s runtime，证明预创建 config-template 的 `CONFIG_INJECTION` 可让全部 ClickHouse 副本使用同一管理员密码，且空密码远程登录逐副本均被拒绝；或
-2. 提供 disposable K8s runtime，证明 `users.d` extraVolume 的 `CONFIG_INJECTION` 可让全部 ClickHouse 副本使用同一管理员密码，且空密码远程登录逐副本均被拒绝，并接受其敏感 hash 边界；或
-3. 提供 disposable K8s runtime，证明 `SQL_BOOTSTRAP` 可让全部 ClickHouse 副本使用同一管理员密码，且空密码远程登录逐副本均被拒绝；或
-4. 用户明确重开 Master Spec §3.6 的 sealed credential decision。
+1. `CREATE_KEEPER_UNITSET`
+2. `WAIT_KEEPER_READY`
+3. `WRITE_CREDENTIAL_SECRET`
+4. `APPLY_CLICKHOUSE_CONFIG_TEMPLATE`
+5. `CREATE_CLICKHOUSE_UNITSET`
+6. `WAIT_CLICKHOUSE_READY`
+7. `VERIFY_CLICKHOUSE_CREDENTIAL`
+8. `MARK_CLUSTER_RUNNING`
 
 Rules:
 
@@ -457,31 +465,34 @@ Rules:
 - 禁止在无法证明全部副本密码一致时写 Secret。
 - 禁止保留可远程无密码访问的管理员账号。
 - 禁止把 password、SQL text、JDBC credential 写入 task params、step result、failureReason、日志或 DB。
-- 禁止在当前 `BLOCKED` 决策下实现 credential bootstrap 或将 cluster create execution 标记为 confirmed。
+- `WRITE_CREDENTIAL_SECRET` 失败时不得 apply ClickHouse config-template 或 ClickHouse UnitSet。
+- `APPLY_CLICKHOUSE_CONFIG_TEMPLATE` 失败时不得 apply ClickHouse UnitSet。
+- `VERIFY_CLICKHOUSE_CREDENTIAL` 任一副本失败时 task failed，cluster `CREATE_FAILED`。
 
 ### 8.3 Step-plan impact
 
-02.04_A 当前 credential step code 为 provisional：
+02.04_A 当前 credential step code 已锁定为：
 
 ```text
-APPLY_INITIAL_CREDENTIAL_SQL
 WRITE_CREDENTIAL_SECRET
+APPLY_CLICKHOUSE_CONFIG_TEMPLATE
+VERIFY_CLICKHOUSE_CREDENTIAL
 ```
 
-Confirmed 前必须按已验证策略修正：
+Rules:
 
-- 当前选择阻断策略，本 phase 停留 draft，不进入实现。
-- `APPLY_INITIAL_CREDENTIAL_SQL` 不得实现，且不得定义 SQL target、SQL text 或 JDBC credential。
-- `WRITE_CREDENTIAL_SECRET` 不得实现，且不得构造含 Secret data 的 Kubernetes write request。
-- 若后续验证改为预创建 config-template 的配置注入策略，Secret 写入与 config-template apply 必须前置到 ClickHouse UnitSet 创建之前，step plan 必须重新排序。
-- 若后续验证改为 `users.d` extraVolume 配置注入策略，Secret / ConfigMap / UnitSet extraVolume 的具体写入顺序必须由 validation evidence 锁定。
-- 若后续验证改为 SQL 引导策略，必须明确 SQL 目标、所有副本验证方式、默认账号关闭或加固方式。
+- `WRITE_CREDENTIAL_SECRET` 在 handler 执行期生成密码并写 Secret；task params / DB / logs 不保存密码。
+- Secret data key 固定为 `password`。
+- `APPLY_CLICKHOUSE_CONFIG_TEMPLATE` 从运行时 package config-template 派生并受控转换，不复制 reference template 到生产源码。
+- Config-template annotation `kubectl.kubernetes.io/default-container-version` 必须等于 ClickHouse UnitSet `spec.version`。
+- Transform must keep `default` loopback-only with `no_password`, add generated-password `admin`, and remove unsupported `max_concurrent_queries`.
+- `VERIFY_CLICKHOUSE_CREDENTIAL` 必须逐副本验证 generated password login success 与 empty password rejected。
 
 ### 8.4 Security window
 
-当前 package 模板里的无密码 `default` 从 ClickHouse ready 到凭据加固完成之间存在安全窗口。
+当前策略在 ClickHouse UnitSet 首次 ready 前写入受控 config-template，避免 package 默认远程无密码 `default` 暴露窗口。
 
-候选 `CONFIG_INJECTION` 的目标是在 ClickHouse UnitSet 首次 ready 前关闭远程无密码窗口：`default` 仅允许 loopback，本项目生成的 admin 用户使用初始密码远程登录。该目标尚未取得 runtime evidence，因此 02.04_B 不能 confirmed。
+`default` 仅允许 loopback 且使用 `no_password`，只服务 package readiness；远程控制面访问使用生成密码的 `admin` 用户。
 
 ---
 
@@ -611,12 +622,13 @@ password persistence
 必须覆盖：
 
 - Keeper apply 成功后才 wait Keeper。
-- Keeper ready 后才 apply ClickHouse。
-- ClickHouse ready 后进入 §8 已验证的 credential strategy。
+- Keeper ready 后才写 credential Secret。
+- Credential Secret 写入成功后才 apply ClickHouse config-template。
+- ClickHouse config-template apply 成功后才 apply ClickHouse。
+- ClickHouse ready 后执行 `VERIFY_CLICKHOUSE_CREDENTIAL`。
 - UnitSet ready-wait 使用 `spec.units` / `status.readyUnits`。
 - 缺少 `spec.replicas` / `status.readyReplicas` 不影响 ready-wait。
-- §8 gate 通过前不得实现 credential steps。
-- §8 gate 通过后，必须补齐所选 credential strategy 的 contract tests。
+- `VERIFY_CLICKHOUSE_CREDENTIAL` 任一副本失败 -> task failed + cluster `CREATE_FAILED`。
 - apply ownership mismatch -> task failed + cluster `CREATE_FAILED`。
 - ready wait timeout -> task timeout + cluster `CREATE_FAILED`。
 - 任一失败不触发 Kubernetes delete。
@@ -629,8 +641,8 @@ password persistence
 - step result 不包含 password / SQL text。
 - failureReason 不包含 password / SQL text / stack trace。
 - logs 不包含 password。
-- 若 §8 选择 SQL 引导策略，SQL exception message 必须脱敏。
-- 若 §8 选择配置注入策略，Secret value 不得进入日志、异常、task params、step result 或 DB。
+- Secret value 不得进入日志、异常、task params、step result 或 DB。
+- Config-template rendered password hash 不得进入 DB、API response、task params、step result、failureReason 或 logs。
 
 ### 11.5 Lifecycle reconciler tests
 
@@ -677,6 +689,6 @@ password persistence
 
 ## 13. Current Conclusion
 
-本阶段目标是交付创建集群后端执行纵切，但当前 draft 存在 §8 credential bootstrap confirmed gate。
+本阶段目标是交付创建集群后端执行纵切，初始凭据引导策略已锁定为 `CONFIG_INJECTION`。
 
-进入 confirmed 前必须先验证并锁定初始凭据引导策略。完成后，用户可以通过后端 API 发起创建任务；系统完成 DB 提交、任务执行、Keeper / ClickHouse UnitSet 创建、ready wait、已验证的初始凭据生效与 Secret 写入、lifecycle 收口。创建失败不自动回滚，实际资源状态保留给后续删除流程处理。
+完成后，用户可以通过后端 API 发起创建任务；系统完成 DB 提交、任务执行、Keeper UnitSet 创建与 ready wait、credential Secret 写入、ClickHouse config-template apply、ClickHouse UnitSet 创建与 ready wait、逐副本凭据验证、lifecycle 收口。创建失败不自动回滚，实际资源状态保留给后续删除流程处理。

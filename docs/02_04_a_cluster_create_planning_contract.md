@@ -1,7 +1,7 @@
 # PHASE 02.04_A SPEC - 集群创建计划契约
 
-- Version: `v0.6`
-- Status: `draft`
+- Version: `v0.7`
+- Status: `confirmed`
 - Depends on:
   - `docs/01_03_persistence_foundation.md`
   - `docs/01_04_external_contract_foundation.md`
@@ -26,6 +26,7 @@
   - `v0.4` (2026-06-05, draft): 将 `02_04_credential_bootstrap_validation.md` 设为 confirmed 前置依赖，避免凭据策略未经验证即定稿。
   - `v0.5` (2026-06-05, draft): 回填凭据引导验证结论 `BLOCKED`；02.04_A 继续保持 draft，等待 runtime 证据补齐或 sealed decision 被用户重开。
   - `v0.6` (2026-06-05, draft): 按 reference 源码复盘修正阻断原因；记录候选 `CONFIG_INJECTION` 路径，但因缺 runtime evidence 继续保持 draft。
+  - `v0.7` (2026-06-05, confirmed): 回填 runtime smoke test 结论 `CONFIG_INJECTION`；锁定预创建 credential Secret 与 ClickHouse config-template 的计划边界，允许进入实现。
 
 ---
 
@@ -37,7 +38,7 @@ Phase 02.04_A 的目标是交付创建集群前的确定性计划层。
 
 1. 创建请求内部模型与校验；
 2. ClickHouse / Keeper UnitSet apply request 构造；
-3. 初始凭据 Secret 引用与密码 generator 边界；
+3. 初始凭据 Secret 引用、密码 generator 边界与 ClickHouse config-template reference；
 4. 创建前 DB / Kubernetes preflight；
 5. 创建任务 step plan 模板；
 6. 计划层契约测试。
@@ -54,6 +55,7 @@ Phase 02.04_A 的目标是交付创建集群前的确定性计划层。
 - 新增 cluster create internal command / plan 类型。
 - 新增 UnitSet manifest builder。
 - 新增 Credential Secret reference builder。
+- 新增 ClickHouse config-template reference builder。
 - 新增初始密码 generator。
 - 新增 create preflight service。
 - 扩展 Kubernetes adapter 的只读 preflight 方法。
@@ -83,7 +85,7 @@ Phase 02.04_A 的目标是交付创建集群前的确定性计划层。
 - 不实现创建失败收口。
 - 不实现凭据查看、复制、重置或审计。
 - 不构造含 password data 的 Secret apply request。
-- 不锁定初始凭据引导策略。
+- 不实现初始凭据引导执行。
 - 不新增业务错误码。
 - 不读取 `docs/design/`。
 - 不处理 `docs/ai-usage.md`。
@@ -230,11 +232,15 @@ Fields:
 | `spec.storage[0].name` | `data` |
 | `spec.storage[0].size` | `10Gi` |
 | `spec.storage[0].mountPath` | `/var/lib/clickhouse-keeper` |
+| `spec.emptyDir[0].name` | `log` |
+| `spec.emptyDir[0].size` | `1Gi` |
+| `spec.emptyDir[0].mountPath` | `/var/log/clickhouse-keeper` |
 | `spec.unitService.type` | `ClusterIP` |
 
 Rules:
 
 - Keeper storageClass 与 ClickHouse storageClass 保持一致；为空时不写。
+- `log` emptyDir 必须存在，用于满足 package template 的 `LOG_MOUNT`。
 - 本阶段不暴露 Keeper CPU / Memory / Disk 配置入口。
 
 ### 4.3 ClickHouse UnitSet spec
@@ -257,12 +263,16 @@ Fields:
 | `spec.storage[0].name` | `data` |
 | `spec.storage[0].size` | command `clickHouseDiskSize` |
 | `spec.storage[0].mountPath` | `/var/lib/clickhouse` |
+| `spec.emptyDir[0].name` | `log` |
+| `spec.emptyDir[0].size` | `1Gi` |
+| `spec.emptyDir[0].mountPath` | `/var/log/clickhouse` |
 | `spec.unitService.type` | `ClusterIP` |
 
 Rules:
 
 - 当前数据模型只有一组 CPU / Memory 字段，requests 与 limits 写同值。
 - `storageClass` 非空时写入 `spec.storage[0].storageClassName`。
+- `log` emptyDir 必须存在，用于满足 package template 的 `LOG_MOUNT`。
 - `monitoringEnabled` 为 `true` 时写入 `spec.podMonitor.enable=true`，不写 endpoints。
 - `monitoringEnabled` 为 `false` 时不写 `spec.podMonitor`。
 - 缺少 PodMonitor CRD 不在本阶段处理，由 02.04_B 在执行阶段接管。
@@ -273,7 +283,7 @@ Rules:
 
 ### 5.1 Validation decision
 
-`docs/02_04_credential_bootstrap_validation.md` 的最终决策为 `BLOCKED`。
+`docs/02_04_credential_bootstrap_validation.md` 的最终决策为 `CONFIG_INJECTION`。
 
 已确认事实：
 
@@ -282,16 +292,16 @@ Rules:
 - unit-agent 模板函数支持 `secretRead` 与 `sha256sum`，并具备同 namespace 读取 Secret 的 RBAC。
 - UnitSet config-template ConfigMap 可由控制面在 ClickHouse UnitSet apply 前预创建；只要 `kubectl.kubernetes.io/default-container-version` 等于 `26.3.9.8`，operator 不会用 package template 覆盖它。
 - ClickHouse 官方配置语义支持 `users.d` 和 `password_sha256_hex`，因此 `extraVolume` 挂载用户配置也是候选路径。
-- 当前 reference 不能证明 `ALTER USER default ...` 可执行，也不能证明单副本 SQL 修改会同步到全部 ClickHouse 副本。
-- 当前环境没有可用 disposable K8s runtime evidence；未取得逐副本 generated password login success 与 empty password login rejected 证据。
+- `CONFIG_INJECTION` 已在 disposable Kind / UPMIO runtime 中通过 2 个 ClickHouse 副本的 generated-password 正向登录与 empty-password 负向登录验证。
+- 最终策略为预创建 ClickHouse UnitSet config-template ConfigMap；不使用 SQL bootstrap。
 
 Impact:
 
-- 本 spec 必须保持 `draft`，不得进入 `confirmed`。
-- 本阶段不得锁定 `CONFIG_INJECTION` 或 `SQL_BOOTSTRAP` 任一凭据引导策略。
-- 本阶段不得定义 Secret data key、写入顺序、ClickHouse SQL target 或 SQL text。
-- 02.04_A 若要进入 confirmed，必须先提供 disposable K8s runtime 证据证明候选 `CONFIG_INJECTION` 或 `SQL_BOOTSTRAP` 安全闭合，或由用户明确重开 Master Spec §3.6 的 sealed decision。
-- 若最终选择预创建 config-template 的 `CONFIG_INJECTION`，本阶段必须新增 ClickHouse config-template ConfigMap 计划资源，且该 ConfigMap 必须由运行时 package template 派生并受控转换，不得把 reference template 复制进本仓库源码。
+- 本 spec 可以进入 `confirmed`。
+- 本阶段必须定义 Secret metadata、config-template ConfigMap reference 与 step plan 顺序。
+- 本阶段仍不得构造含 `data.password` 的 Secret apply request；password 只在 02.04_B CREATE handler 执行期生成并写入 K8s Secret。
+- 本阶段不得定义 ClickHouse SQL target 或 SQL text。
+- ClickHouse config-template ConfigMap 必须由运行时 package template 派生并受控转换，不得把 reference template 复制进本仓库源码。
 
 ### 5.2 A 阶段允许交付
 
@@ -299,14 +309,14 @@ Rules:
 
 - Credential Secret name 固定为 `{clusterName}-credentials`。
 - Credential Secret component 固定为 `cluster`。
-- 初始密码 generator 只有在 §5.1 阻断解除后才允许在本阶段实现，且不得决定写入顺序。
+- 初始密码 generator 允许在本阶段实现，但只返回执行期内存值，不进入 plan / task params / DB。
 - 密码长度固定 `32`。
 - 密码字符集固定为 `A-Z a-z 0-9 _ -`。
 - 密码不得进入 plan、`toString`、日志、异常、task params、step result、DB。
 - 提交计划、task params、planned steps 不得包含密码。
 - 本阶段不得构造含 `data.password` 的 Secret apply request。
 - 本阶段不得定义 ClickHouse SQL target 或 SQL text。
-- 若后续验证选择 `CONFIG_INJECTION`，本阶段允许定义不含密码的 config-template ConfigMap reference 与 step code，但 Secret data key、模板转换细节和写入顺序必须按 validation 决策补齐。
+- 本阶段必须定义不含密码的 config-template ConfigMap reference 与 step code；模板转换细节只允许描述结构，不得在计划或日志中包含 password / hash。
 
 ### 5.3 Credential Secret reference
 
@@ -331,8 +341,30 @@ clickhouse-ops.upm.io/component=cluster
 Rules:
 
 - 该 reference 只描述 Secret metadata。
-- Secret data keys、写入顺序、SQL / 配置生效方式由 02.04_B 在 §5.1 gate 通过后锁定。
-- 若后续验证选择预创建 config-template 的 `CONFIG_INJECTION`，Secret 必须在 ClickHouse UnitSet apply 前写入，且密码本身仍只能存在于该 K8s Secret。
+- Secret data key 固定为 `password`。
+- Secret 必须在 ClickHouse config-template ConfigMap 与 ClickHouse UnitSet apply 前写入。
+- 密码本身仍只能存在于该 K8s Secret。
+
+### 5.4 ClickHouse config-template reference
+
+Fields:
+
+| Field | Value |
+| --- | --- |
+| `namespace` | command namespace |
+| `name` | `{clusterName}-clickhouse-config-template` |
+| `component` | `clickhouse-config-template` |
+| `annotation kubectl.kubernetes.io/default-container-version` | `26.3.9.8` |
+
+Transform contract:
+
+- Source template must be read at execution time from the installed package config-template in the manager namespace.
+- Replace the `<users>` block:
+  - `default` user: loopback-only networks, `no_password`, `access_management=1`.
+  - `admin` user: remote network allowed, `password_sha256_hex` rendered from the credential Secret by `secretRead` + `sha256sum`, `access_management=1`.
+- Remove unsupported ClickHouse setting `max_concurrent_queries` from the generated profile block.
+- Do not copy `docs/reference/` template content into production source.
+- Do not store rendered password hash in DB, task params, step result, failureReason, logs, or API response.
 
 ---
 
@@ -454,7 +486,7 @@ taskStepPlan
 | `UnitSet` | `keeper` | `{clusterName}-keeper` |
 | `UnitSet` | `clickhouse` | `{clusterName}-clickhouse` |
 | `Secret` | `cluster` | `{clusterName}-credentials` |
-| `ConfigMap` | `clickhouse-config-template` | `{clusterName}-clickhouse-config-template` if and only if validation decision is `CONFIG_INJECTION` with pre-created config-template |
+| `ConfigMap` | `clickhouse-config-template` | `{clusterName}-clickhouse-config-template` |
 
 Rules:
 
@@ -462,7 +494,7 @@ Rules:
 - `plannedResourceRefs` 用于 02.04_B 写入 `cluster_resources`。
 - 提交计划不得包含密码。
 - credential Secret reference 不得包含密码。
-- 当前 `BLOCKED` 决策下不得生成 `clickhouse-config-template` plannedResourceRef；该行只定义后续非阻断决策的回填边界。
+- `clickhouse-config-template` plannedResourceRef 是 `CONFIG_INJECTION` 的必需顶层资源。
 
 ---
 
@@ -476,19 +508,22 @@ Step codes:
 | --- | --- | --- |
 | 1 | `CREATE_KEEPER_UNITSET` | `unitset:{clusterName}-keeper` |
 | 2 | `WAIT_KEEPER_READY` | `unitset:{clusterName}-keeper` |
-| 3 | `CREATE_CLICKHOUSE_UNITSET` | `unitset:{clusterName}-clickhouse` |
-| 4 | `WAIT_CLICKHOUSE_READY` | `unitset:{clusterName}-clickhouse` |
-| 5 | `APPLY_INITIAL_CREDENTIAL_SQL` | `clickhouse:{clusterId}` |
-| 6 | `WRITE_CREDENTIAL_SECRET` | `secret:{clusterName}-credentials` |
-| 7 | `MARK_CLUSTER_RUNNING` | `cluster:{clusterId}` |
+| 3 | `WRITE_CREDENTIAL_SECRET` | `secret:{clusterName}-credentials` |
+| 4 | `APPLY_CLICKHOUSE_CONFIG_TEMPLATE` | `configmap:{clusterName}-clickhouse-config-template` |
+| 5 | `CREATE_CLICKHOUSE_UNITSET` | `unitset:{clusterName}-clickhouse` |
+| 6 | `WAIT_CLICKHOUSE_READY` | `unitset:{clusterName}-clickhouse` |
+| 7 | `VERIFY_CLICKHOUSE_CREDENTIAL` | `clickhouse:{clusterId}` |
+| 8 | `MARK_CLUSTER_RUNNING` | `cluster:{clusterId}` |
 
 Rules:
 
 - Step code 是稳定机器键，不是展示文案。
 - 02.04_B 必须使用本阶段生成的 step plan。
 - 本阶段不定义 step result 内容。
-- `APPLY_INITIAL_CREDENTIAL_SQL` / `WRITE_CREDENTIAL_SECRET` 在 §5.1 gate 通过前为 provisional，不得进入 confirmed spec。
-- 若后续验证选择预创建 config-template 的 `CONFIG_INJECTION`，step plan 必须改为 `WRITE_CREDENTIAL_SECRET` -> `APPLY_CLICKHOUSE_CONFIG_TEMPLATE` -> `CREATE_CLICKHOUSE_UNITSET` -> `WAIT_CLICKHOUSE_READY`，并移除 `APPLY_INITIAL_CREDENTIAL_SQL`。
+- `WRITE_CREDENTIAL_SECRET` 必须先于 `APPLY_CLICKHOUSE_CONFIG_TEMPLATE`。
+- `APPLY_CLICKHOUSE_CONFIG_TEMPLATE` 必须先于 `CREATE_CLICKHOUSE_UNITSET`。
+- `APPLY_INITIAL_CREDENTIAL_SQL` 不属于当前策略，不得生成。
+- `VERIFY_CLICKHOUSE_CREDENTIAL` 只记录脱敏认证结论，不记录 password、Secret data、JDBC credential、完整 JDBC URL 或完整连接串。
 
 ---
 
@@ -612,4 +647,4 @@ Repository 只允许复用既有 active cluster 查询；若现有查询方法�
 
 本阶段只交付创建计划层。
 
-完成后，创建流程所需的命名、UnitSet manifest、Credential Secret reference、preflight、step plan 已可被测试锁定；真正的创建 API、任务执行、DB 写入、Kubernetes apply、ready wait、credential bootstrap 与 lifecycle 收口留给 02.04_B。
+完成后，创建流程所需的命名、UnitSet manifest、Credential Secret reference、ClickHouse config-template reference、preflight、step plan 已可被测试锁定；真正的创建 API、任务执行、DB 写入、Kubernetes apply、ready wait、credential bootstrap 与 lifecycle 收口留给 02.04_B。
