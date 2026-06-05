@@ -99,6 +99,25 @@ public class ClusterRepository {
                 CLUSTER_ROW_MAPPER));
     }
 
+    public Map<String, Cluster> findByIds(List<String> ids) {
+        if (ids.isEmpty()) {
+            return Map.of();
+        }
+        List<Cluster> clusters = jdbcTemplate.query(
+                """
+                select id, name, namespace, ch_version, ch_replicas, keeper_replicas,
+                       ch_cpu, ch_memory, ch_disk_size, storage_class, monitoring_enabled,
+                       lifecycle_phase, created_at, updated_at, deleted_at
+                from clusters
+                where id in (:ids)
+                """,
+                Map.of("ids", ids),
+                CLUSTER_ROW_MAPPER);
+        Map<String, Cluster> result = new java.util.LinkedHashMap<>();
+        clusters.forEach(cluster -> result.put(cluster.id(), cluster));
+        return result;
+    }
+
     public ClusterPage findActivePage(String keyword, ClusterLifecyclePhase phase, int page, int size) {
         MapSqlParameterSource parameters = new MapSqlParameterSource()
                 .addValue("limit", size)

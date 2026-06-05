@@ -14,11 +14,18 @@ import com.bsgai.clickhouseops.model.task.OperationTaskStepStatus;
 import com.bsgai.clickhouseops.model.task.OperationTaskType;
 import com.bsgai.clickhouseops.repository.cluster.ClusterRepository;
 import com.bsgai.clickhouseops.repository.resource.ClusterResourceRepository;
+import com.bsgai.clickhouseops.repository.task.OperationTaskPage;
 import com.bsgai.clickhouseops.repository.task.OperationTaskRepository;
 import com.bsgai.clickhouseops.repository.task.OperationTaskStepRepository;
 import com.bsgai.clickhouseops.repository.support.RepositoryIntegrityException;
 import com.bsgai.clickhouseops.support.MySqlContainerSupport;
+import com.bsgai.clickhouseops.task.OrphanTaskReconciler;
+import com.bsgai.clickhouseops.task.TaskStateMachine;
+import java.lang.reflect.Method;
+import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.UUID;
@@ -118,7 +125,9 @@ class PersistenceRepositoryContractTest extends MySqlContainerSupport {
         assertThatThrownBy(() -> operationTaskRepository.insert(task("task-b", cluster.id(), OperationTaskStatus.RUNNING, params(3))))
                 .isInstanceOf(DataIntegrityViolationException.class);
 
-        operationTaskRepository.updateStatus(first.id(), OperationTaskStatus.FAILED, "create failed", at(30));
+        assertThat(operationTaskRepository.transitionStatus(
+                first.id(), OperationTaskStatus.PENDING, OperationTaskStatus.FAILED, "create failed", at(30)))
+                .isTrue();
 
         OperationTask second = task("task-c", cluster.id(), OperationTaskStatus.PENDING, params(3));
         operationTaskRepository.insert(second);
@@ -130,6 +139,13 @@ class PersistenceRepositoryContractTest extends MySqlContainerSupport {
         clusterRepository.softDelete(cluster.id(), at(40));
         assertThatThrownBy(() -> operationTaskRepository.insert(task("task-deleted", cluster.id(), OperationTaskStatus.PENDING, params(2))))
                 .isInstanceOf(RepositoryIntegrityException.class);
+    }
+
+    @Test
+    void operationTaskRepositoryDoesNotExposeUnguardedStatusUpdate() {
+        assertThat(OperationTaskRepository.class.getDeclaredMethods())
+                .extracting(Method::getName)
+                .doesNotContain("updateStatus");
     }
 
     @Test
@@ -315,6 +331,252 @@ class PersistenceRepositoryContractTest extends MySqlContainerSupport {
                 .containsEntry(cluster.id(), latestTask);
     }
 
+    @Test
+    void taskPageQuerySortsFiltersAndIncludesDeletedClusterHistory() {
+        String suffix = UUID.randomUUID().toString().substring(0, 8);
+        Cluster cluster = cluster("cluster-task-page-" + suffix, "analytics-" + suffix, "ch-task-page-" + suffix);
+        Cluster otherCluster = cluster("cluster-task-page-other-" + suffix, "analytics-" + suffix, "ch-task-page-other-" + suffix);
+        clusterRepository.insert(cluster);
+        clusterRepository.insert(otherCluster);
+        OperationTask older = task(
+                "task-page-old-" + suffix,
+                cluster.id(),
+                OperationTaskStatus.SUCCEEDED,
+                params(2),
+                null,
+                OperationTaskType.CREATE,
+                at(2));
+        OperationTask newer = task(
+                "task-page-new-" + suffix,
+                cluster.id(),
+                OperationTaskStatus.FAILED,
+                params(2),
+                "failed safely",
+                OperationTaskType.DELETE,
+                at(5));
+        OperationTask other = task(
+                "task-page-other-" + suffix,
+                otherCluster.id(),
+                OperationTaskStatus.SUCCEEDED,
+                params(2),
+                null,
+                OperationTaskType.CREATE,
+                at(6));
+        operationTaskRepository.insert(older);
+        operationTaskRepository.insert(newer);
+        operationTaskRepository.insert(other);
+
+        OperationTaskPage page = operationTaskRepository.findPage(cluster.id(), null, null, 1, 20);
+
+        assertThat(page.total()).isEqualTo(2);
+        assertThat(page.items()).extracting(OperationTask::id).containsExactly(newer.id(), older.id());
+        assertThat(operationTaskRepository.findPage(null, OperationTaskType.CREATE, OperationTaskStatus.SUCCEEDED, 1, 20).items())
+                .extracting(OperationTask::id)
+                .contains(other.id(), older.id());
+
+        clusterRepository.softDelete(cluster.id(), at(60));
+        assertThat(operationTaskRepository.findPage(cluster.id(), null, null, 1, 20).items())
+                .extracting(OperationTask::id)
+                .containsExactly(newer.id(), older.id());
+    }
+
+    @Test
+    void claimPendingTaskIsAtomicOrderedAndSkipsExpiredActiveTasks() {
+        String suffix = UUID.randomUUID().toString().substring(0, 8);
+        Cluster expiredCluster = cluster("cluster-claim-expired-" + suffix, "analytics-" + suffix, "ch-claim-expired-" + suffix);
+        Cluster firstCluster = cluster("cluster-claim-first-" + suffix, "analytics-" + suffix, "ch-claim-first-" + suffix);
+        Cluster secondCluster = cluster("cluster-claim-second-" + suffix, "analytics-" + suffix, "ch-claim-second-" + suffix);
+        clusterRepository.insert(expiredCluster);
+        clusterRepository.insert(firstCluster);
+        clusterRepository.insert(secondCluster);
+        OperationTask expired = taskWithDeadline(
+                "task-claim-expired-" + suffix,
+                expiredCluster.id(),
+                OperationTaskStatus.PENDING,
+                at(4),
+                at(9));
+        OperationTask first = taskWithDeadline(
+                "task-claim-first-" + suffix,
+                firstCluster.id(),
+                OperationTaskStatus.PENDING,
+                at(5),
+                at(20));
+        OperationTask second = taskWithDeadline(
+                "task-claim-second-" + suffix,
+                secondCluster.id(),
+                OperationTaskStatus.PENDING,
+                at(6),
+                at(20));
+        operationTaskRepository.insert(expired);
+        operationTaskRepository.insert(first);
+        operationTaskRepository.insert(second);
+
+        assertThat(operationTaskRepository.claimNextPending(at(10))).hasValueSatisfying(claimed -> {
+            assertThat(claimed.id()).isEqualTo(first.id());
+            assertThat(claimed.status()).isEqualTo(OperationTaskStatus.RUNNING);
+            assertThat(claimed.startedAt()).isEqualTo(at(10));
+            assertThat(claimed.failureReason()).isNull();
+        });
+        assertThat(operationTaskRepository.findById(expired.id())).hasValueSatisfying(task ->
+                assertThat(task.status()).isEqualTo(OperationTaskStatus.PENDING));
+    }
+
+    @Test
+    void taskAndStepTransitionsUseExpectedStatusGuardsAndTimestampRules() {
+        String suffix = UUID.randomUUID().toString().substring(0, 8);
+        Cluster cluster = cluster("cluster-transition-" + suffix, "analytics-" + suffix, "ch-transition-" + suffix);
+        clusterRepository.insert(cluster);
+        OperationTask task = taskWithDeadline(
+                "task-transition-" + suffix,
+                cluster.id(),
+                OperationTaskStatus.PENDING,
+                at(2),
+                at(30));
+        operationTaskRepository.insert(task);
+        OperationTaskStep step = step("step-transition-" + suffix, task.id(), 1, result("planned"));
+        operationTaskStepRepository.insert(step);
+
+        assertThat(operationTaskRepository.transitionStatus(
+                        task.id(),
+                        OperationTaskStatus.PENDING,
+                        OperationTaskStatus.RUNNING,
+                        null,
+                        at(10)))
+                .isTrue();
+        assertThat(operationTaskRepository.transitionStatus(
+                        task.id(),
+                        OperationTaskStatus.PENDING,
+                        OperationTaskStatus.FAILED,
+                        "must not update",
+                        at(11)))
+                .isFalse();
+        assertThat(operationTaskRepository.findById(task.id())).hasValueSatisfying(actual -> {
+            assertThat(actual.status()).isEqualTo(OperationTaskStatus.RUNNING);
+            assertThat(actual.startedAt()).isEqualTo(at(10));
+            assertThat(actual.finishedAt()).isNull();
+        });
+
+        assertThat(operationTaskStepRepository.transitionStatus(
+                        step.id(),
+                        OperationTaskStepStatus.PENDING,
+                        OperationTaskStepStatus.RUNNING,
+                        null,
+                        null,
+                        at(12)))
+                .isTrue();
+        assertThat(operationTaskStepRepository.transitionStatus(
+                        step.id(),
+                        OperationTaskStepStatus.PENDING,
+                        OperationTaskStepStatus.SKIPPED,
+                        null,
+                        null,
+                        at(13)))
+                .isFalse();
+        assertThat(operationTaskStepRepository.findByTaskId(task.id()).getFirst()).satisfies(actual -> {
+            assertThat(actual.status()).isEqualTo(OperationTaskStepStatus.RUNNING);
+            assertThat(actual.startedAt()).isEqualTo(at(12));
+            assertThat(actual.finishedAt()).isNull();
+        });
+    }
+
+    @Test
+    void terminalStepFinalizationIsGuardedAndSucceededRejectsActiveSteps() {
+        String suffix = UUID.randomUUID().toString().substring(0, 8);
+        Cluster failedCluster = cluster("cluster-finalize-failed-" + suffix, "analytics-" + suffix, "ch-finalize-failed-" + suffix);
+        Cluster timeoutCluster = cluster("cluster-finalize-timeout-" + suffix, "analytics-" + suffix, "ch-finalize-timeout-" + suffix);
+        Cluster succeededCluster = cluster("cluster-finalize-succeeded-" + suffix, "analytics-" + suffix, "ch-finalize-succeeded-" + suffix);
+        clusterRepository.insert(failedCluster);
+        clusterRepository.insert(timeoutCluster);
+        clusterRepository.insert(succeededCluster);
+
+        OperationTask failedTask = taskWithDeadline("task-finalize-failed-" + suffix, failedCluster.id(), OperationTaskStatus.RUNNING, at(2), at(30));
+        OperationTask timeoutTask = taskWithDeadline("task-finalize-timeout-" + suffix, timeoutCluster.id(), OperationTaskStatus.RUNNING, at(3), at(30));
+        OperationTask succeededTask = taskWithDeadline("task-finalize-succeeded-" + suffix, succeededCluster.id(), OperationTaskStatus.RUNNING, at(4), at(30));
+        operationTaskRepository.insert(failedTask);
+        operationTaskRepository.insert(timeoutTask);
+        operationTaskRepository.insert(succeededTask);
+        operationTaskStepRepository.insertAll(List.of(
+                runningStep("step-finalize-failed-running-" + suffix, failedTask.id(), 1),
+                step("step-finalize-failed-pending-" + suffix, failedTask.id(), 2, result("planned"))));
+        operationTaskStepRepository.insertAll(List.of(
+                runningStep("step-finalize-timeout-running-" + suffix, timeoutTask.id(), 1),
+                step("step-finalize-timeout-pending-" + suffix, timeoutTask.id(), 2, result("planned"))));
+        operationTaskStepRepository.insert(step("step-finalize-succeeded-active-" + suffix, succeededTask.id(), 1, result("planned")));
+
+        assertThat(operationTaskStepRepository.finalizeActiveStepsForTerminalTask(
+                        failedTask.id(),
+                        OperationTaskStatus.FAILED,
+                        "task failed",
+                        at(20)))
+                .isEqualTo(2);
+        assertThat(operationTaskStepRepository.findByTaskId(failedTask.id()))
+                .extracting(OperationTaskStep::status)
+                .containsExactly(OperationTaskStepStatus.FAILED, OperationTaskStepStatus.SKIPPED);
+
+        assertThat(operationTaskStepRepository.finalizeActiveStepsForTerminalTask(
+                        timeoutTask.id(),
+                        OperationTaskStatus.TIMEOUT,
+                        "Task deadline exceeded",
+                        at(21)))
+                .isEqualTo(2);
+        assertThat(operationTaskStepRepository.findByTaskId(timeoutTask.id()))
+                .extracting(OperationTaskStep::status)
+                .containsExactly(OperationTaskStepStatus.TIMEOUT, OperationTaskStepStatus.SKIPPED);
+
+        assertThat(operationTaskStepRepository.hasActiveSteps(succeededTask.id())).isTrue();
+    }
+
+    @Test
+    void markPendingStepsSkippedAfterOnlyAffectsLaterPendingSteps() {
+        String suffix = UUID.randomUUID().toString().substring(0, 8);
+        Cluster cluster = cluster("cluster-skip-after-" + suffix, "analytics-" + suffix, "ch-skip-after-" + suffix);
+        clusterRepository.insert(cluster);
+        OperationTask task = taskWithDeadline("task-skip-after-" + suffix, cluster.id(), OperationTaskStatus.RUNNING, at(2), at(30));
+        operationTaskRepository.insert(task);
+        operationTaskStepRepository.insertAll(List.of(
+                runningStep("step-skip-current-" + suffix, task.id(), 1),
+                step("step-skip-pending-" + suffix, task.id(), 2, result("planned")),
+                succeededStep("step-skip-succeeded-" + suffix, task.id(), 3)));
+
+        assertThat(operationTaskStepRepository.markPendingStepsSkippedAfter(task.id(), 1, at(20))).isEqualTo(1);
+
+        assertThat(operationTaskStepRepository.findByTaskId(task.id()))
+                .extracting(OperationTaskStep::status)
+                .containsExactly(OperationTaskStepStatus.RUNNING, OperationTaskStepStatus.SKIPPED, OperationTaskStepStatus.SUCCEEDED);
+    }
+
+    @Test
+    void orphanReconcilerCollectsAllActiveStartupTasksWithTerminalStepFinalization() {
+        String suffix = UUID.randomUUID().toString().substring(0, 8);
+        Cluster pendingExpiredCluster = cluster("cluster-orphan-pending-expired-" + suffix, "analytics-" + suffix, "ch-orphan-pending-expired-" + suffix);
+        Cluster runningExpiredCluster = cluster("cluster-orphan-running-expired-" + suffix, "analytics-" + suffix, "ch-orphan-running-expired-" + suffix);
+        Cluster pendingCluster = cluster("cluster-orphan-pending-" + suffix, "analytics-" + suffix, "ch-orphan-pending-" + suffix);
+        Cluster runningCluster = cluster("cluster-orphan-running-" + suffix, "analytics-" + suffix, "ch-orphan-running-" + suffix);
+        List.of(pendingExpiredCluster, runningExpiredCluster, pendingCluster, runningCluster).forEach(clusterRepository::insert);
+        OperationTask pendingExpired = taskWithDeadline("task-orphan-pending-expired-" + suffix, pendingExpiredCluster.id(), OperationTaskStatus.PENDING, at(1), at(9));
+        OperationTask runningExpired = taskWithDeadline("task-orphan-running-expired-" + suffix, runningExpiredCluster.id(), OperationTaskStatus.RUNNING, at(1), at(9));
+        OperationTask pending = taskWithDeadline("task-orphan-pending-" + suffix, pendingCluster.id(), OperationTaskStatus.PENDING, at(1), at(30));
+        OperationTask running = taskWithDeadline("task-orphan-running-" + suffix, runningCluster.id(), OperationTaskStatus.RUNNING, at(1), at(30));
+        List.of(pendingExpired, runningExpired, pending, running).forEach(operationTaskRepository::insert);
+        operationTaskStepRepository.insert(step("step-orphan-pending-expired-" + suffix, pendingExpired.id(), 1, result("planned")));
+        operationTaskStepRepository.insert(runningStep("step-orphan-running-expired-" + suffix, runningExpired.id(), 1));
+        operationTaskStepRepository.insert(step("step-orphan-pending-" + suffix, pending.id(), 1, result("planned")));
+        operationTaskStepRepository.insert(runningStep("step-orphan-running-" + suffix, running.id(), 1));
+
+        Clock clock = Clock.fixed(Instant.parse("2026-06-01T02:30:10Z"), ZoneId.of("Asia/Shanghai"));
+        new OrphanTaskReconciler(operationTaskRepository, operationTaskStepRepository, new TaskStateMachine(), clock)
+                .reconcile();
+
+        assertThat(operationTaskRepository.findById(pendingExpired.id()).orElseThrow().status()).isEqualTo(OperationTaskStatus.TIMEOUT);
+        assertThat(operationTaskRepository.findById(runningExpired.id()).orElseThrow().status()).isEqualTo(OperationTaskStatus.TIMEOUT);
+        assertThat(operationTaskRepository.findById(pending.id()).orElseThrow().status()).isEqualTo(OperationTaskStatus.FAILED);
+        assertThat(operationTaskRepository.findById(running.id()).orElseThrow().status()).isEqualTo(OperationTaskStatus.FAILED);
+        assertThat(operationTaskStepRepository.findByTaskId(pendingExpired.id()).getFirst().status()).isEqualTo(OperationTaskStepStatus.SKIPPED);
+        assertThat(operationTaskStepRepository.findByTaskId(runningExpired.id()).getFirst().status()).isEqualTo(OperationTaskStepStatus.TIMEOUT);
+        assertThat(operationTaskStepRepository.findByTaskId(pending.id()).getFirst().status()).isEqualTo(OperationTaskStepStatus.SKIPPED);
+        assertThat(operationTaskStepRepository.findByTaskId(running.id()).getFirst().status()).isEqualTo(OperationTaskStepStatus.FAILED);
+    }
+
     private Cluster cluster(String id, String namespace, String name) {
         return cluster(id, namespace, name, 2, 3);
     }
@@ -381,6 +643,25 @@ class PersistenceRepositoryContractTest extends MySqlContainerSupport {
                 createdAt);
     }
 
+    private OperationTask taskWithDeadline(
+            String id,
+            String clusterId,
+            OperationTaskStatus status,
+            LocalDateTime createdAt,
+            LocalDateTime deadline) {
+        return new OperationTask(
+                id,
+                clusterId,
+                OperationTaskType.CREATE,
+                status,
+                null,
+                params(2),
+                deadline,
+                status == OperationTaskStatus.RUNNING ? createdAt.plusSeconds(1) : null,
+                null,
+                createdAt);
+    }
+
     private OperationTaskStep step(String id, String taskId, int seq, JsonNode resultJson) {
         return step(id, taskId, seq, resultJson, null);
     }
@@ -398,6 +679,36 @@ class PersistenceRepositoryContractTest extends MySqlContainerSupport {
                 resultJson,
                 null,
                 null);
+    }
+
+    private OperationTaskStep runningStep(String id, String taskId, int seq) {
+        return new OperationTaskStep(
+                id,
+                taskId,
+                seq,
+                "WAIT_READY",
+                "Wait ready",
+                OperationTaskStepStatus.RUNNING,
+                null,
+                "clickhouse",
+                result("running"),
+                at(10),
+                null);
+    }
+
+    private OperationTaskStep succeededStep(String id, String taskId, int seq) {
+        return new OperationTaskStep(
+                id,
+                taskId,
+                seq,
+                "WAIT_READY",
+                "Wait ready",
+                OperationTaskStepStatus.SUCCEEDED,
+                null,
+                "clickhouse",
+                result("succeeded"),
+                at(10),
+                at(11));
     }
 
     private JsonNode params(int replicas) {
