@@ -1,7 +1,7 @@
 # PHASE 02.02 SPEC - 任务运行时底座
 
-- Version: `v1.0`
-- Status: `confirmed`
+- Version: `v1.1`
+- Status: `implemented`
 - Depends on:
   - `docs/01_02_backend_contract_foundation.md`
   - `docs/01_03_persistence_foundation.md`
@@ -14,6 +14,7 @@
   - `v0.3` (2026-06-05, draft): 补齐运行期 timeout sweep、terminal task 的 step finalization 规则，并限定 `PENDING -> FAILED` 只用于 orphan 收口路径。
   - `v0.4` (2026-06-05, draft): 明确 timeout sweep 单周期执行、step finalization 的 guarded 幂等性、当前阶段不补索引与后续业务需设置 per-task deadline。
   - `v1.0` (2026-06-05, confirmed): 确认任务运行时底座、任务中心只读 API、状态机、timeout/orphan 收口、错误语义、测试范围与验收门禁可执行，进入实现。
+  - `v1.1` (2026-06-05, implemented): 按实现收口补齐 bounded worker executor、startup polling gate、guarded terminal finalization 与 poll/sweep 控制面线程模型，标记本 phase 已实现。
 
 ---
 
@@ -301,7 +302,7 @@ Responsibilities:
 - 每轮 polling 开始先执行 timeout sweep。
 - 周期性 claim `PENDING` task。
 - 将 claimed task 标记为 `RUNNING`。
-- 调用对应 `TaskHandler`。
+- 将 claimed task 提交到 bounded worker executor 调用对应 `TaskHandler`。
 - handler 成功后将 task 标记为 `SUCCEEDED`。
 - handler 失败后将 task 标记为 `FAILED`。
 - deadline 超时后将 task 标记为 `TIMEOUT`。
@@ -315,8 +316,13 @@ Rules:
 - failure reason 必须脱敏、截断到 1024 字符以内，且不得包含异常堆栈。
 - task 已进入 terminal 状态后不得再执行 handler。
 - unsupported handler type 必须让 task 进入 `FAILED`，failure reason 为受控文本。
+- poll / timeout sweep 运行在 Spring scheduling 触发线程上，必须是轻量控制面逻辑，不得同步等待 handler 完成。
+- runner 必须先获取 worker slot，再 claim pending task；若 worker pool 已满，不得 claim 新 task。
+- claimed task 必须提交到 bounded in-process worker pool 后异步执行；`pollOnce` 不等待 handler 完成。
+- worker pool 大小必须等于 `workerConcurrency`，`workerConcurrency` 表示本应用实例内真实并发 handler 数上限。
 - timeout 在 claim 前、handler 调用前、step 状态更新前检查；本阶段不实现 Java 线程强制中断。
 - 本阶段不抢占正在执行的 Java handler；后续业务 handler 必须在步骤边界通过 runtime context 检查 timeout。
+- 若 timeout sweep 已先将 running task 收口为 `TIMEOUT`，仍在运行的 handler 后续成功或失败收口必须因 task guarded transition 更新 0 行，不得覆盖已进入 terminal 的 task 状态或 step 收口结果。
 - timeout sweep 与 orphan 收口必须复用同一套 terminal step finalization 规则。
 
 ### 4.4 Timeout Sweep
@@ -330,11 +336,12 @@ Rules:
 - timeout sweep 必须同步执行 terminal step finalization。
 - timeout sweep 完成后，runner 才能 claim pending task。
 - `workerConcurrency > 1` 时，timeout sweep 仍按 poll 周期执行一次，不按 worker 数重复执行。
+- timeout sweep 不依赖 worker slot；即使 worker pool 已满或某个 handler 阻塞，后续 poll 周期仍必须能继续执行 sweep。
 
 Scope:
 
 - 本阶段不抢占正在执行的 Java handler。
-- 若 handler 正在执行且不经过 runtime context 边界，task 最迟在下次 timeout sweep 或进程重启 orphan 收口时进入 `TIMEOUT`。
+- 若 handler 正在执行且不经过 runtime context 边界，task 仍可由后续 timeout sweep 进入 `TIMEOUT`；该 Java handler 可能继续运行到自然返回，但不得覆盖 timeout 结果。
 
 ### 4.5 Claim Rule
 
@@ -381,6 +388,8 @@ Scope:
 - 本阶段不恢复执行历史 `RUNNING` task。
 - 本阶段不做跨实例 orphan 判断。
 - orphan 收口必须同步执行 terminal step finalization。
+- runner polling 必须通过 startup gate 等待 orphan 收口完成后才能执行。
+- orphan 收口失败时 startup gate 不得打开；实现必须显式记录 error 日志，使 fail-closed 状态可观测。
 
 ### 4.7 Terminal Step Finalization
 
@@ -527,6 +536,8 @@ Allowed classes:
 - `TaskExecutionContext`
 - `TaskStateMachine`
 - `TaskStepPlan`
+- `TaskWorkerExecutor`
+- `BoundedTaskWorkerExecutor`
 - `OrphanTaskReconciler`
 
 Rules:
@@ -562,9 +573,12 @@ Package:
 
 - `config.task`
 
-New class:
+New classes:
 
+- `TaskRuntimeConfiguration`
 - `TaskRuntimeProperties`
+- `TaskRuntimeScheduler`
+- `TaskRuntimeStartupGate`
 
 Prefix:
 
@@ -583,8 +597,17 @@ Rules:
 
 - 不新增外部配置文件。
 - 测试可通过 property 覆盖禁用 polling。
-- `workerConcurrency` 本阶段只约束 in-process worker 数，不代表分布式并发能力。
+- `workerConcurrency` 本阶段约束单实例 bounded worker pool 的线程数，即真实 in-process handler 并发上限；不代表分布式并发能力。
 - `defaultTimeout` 只作为无显式 deadline 的兜底值；后续业务 phase 必须按真实任务耗时设置 per-task deadline。
+
+Execution model:
+
+- `TaskRuntimeScheduler` 只触发 `TaskRunner.pollOnce`。
+- startup gate 未标记 reconciled 前，scheduler 必须跳过 polling。
+- `pollOnce` 在调度线程执行 timeout sweep、检查 worker slot、claim pending task、提交 worker。
+- handler 在 `BoundedTaskWorkerExecutor` 的 worker 线程中执行。
+- worker pool 满载时，polling 周期仍执行 timeout sweep，但不得继续 claim pending task。
+- worker thread 不负责 scheduling；poll interval 与 timeout sweep 不受单个长 handler 同步阻塞。
 
 ---
 
@@ -675,7 +698,11 @@ Must cover:
 - handler 成功 -> steps succeeded -> task succeeded。
 - handler 失败 -> current step failed -> remaining pending steps skipped -> task failed。
 - timeout sweep 在 claim 前执行，过期 `PENDING` 不会永久停留。
+- `workerConcurrency` 对应真实并发 worker 数，多个 handler 可并发执行。
+- handler 阻塞时 `pollOnce` 必须返回，后续 poll 能继续执行 timeout sweep。
+- worker pool 满载时不得继续 claim pending task。
 - deadline exceeded -> task timeout，current running step timeout，remaining pending steps skipped。
+- 已被 timeout sweep 收口为 `TIMEOUT` 的 task，不得被仍在运行的 handler 后续覆盖为 `SUCCEEDED` / `FAILED`。
 - unsupported handler type -> task failed with controlled failure reason。
 - runner 不执行 terminal task。
 - runner 不访问 Kubernetes / ClickHouse / Prometheus。
@@ -683,6 +710,7 @@ Must cover:
 - runner failure reason 不包含 password / secret / token / kubeconfig。
 - runner 不抢占执行中的 Java handler。
 - startup orphan reconciler 在 polling 前执行。
+- startup orphan reconciler 失败时 startup gate 保持关闭，并记录 error 日志。
 - startup orphan reconciler 收口 task 时同步收口 steps。
 
 ### 8.5 Command Service Tests
@@ -720,6 +748,8 @@ Manual review:
 - 确认没有新增生产依赖或测试依赖。
 - 确认没有新增真实业务 handler。
 - 确认 runner 不访问 Kubernetes / ClickHouse / Prometheus。
+- 确认 `workerConcurrency` 通过 bounded worker pool 表达真实单实例 handler 并发。
+- 确认 timeout sweep 在 worker handler 阻塞期间仍可由后续 poll 周期执行。
 - 确认实现期只读取 `docs/design/DataModeling.md` 中的 task 语义相关段落，未主动读取其他 `docs/design/` 文档。
 - 确认没有读取或提交 `docs/ai-usage.md`。
 - 确认响应 DTO 没有后端生成的展示文案字段。
@@ -748,4 +778,4 @@ Manual review:
 
 Phase 02.02 只交付任务运行时底座。
 
-它让后续业务 phase 能创建、执行、观察 task，但本阶段不实现任何具体运维动作。
+它让后续业务 phase 能创建、执行、观察 task，并通过 bounded in-process worker pool 并发执行 handler；本阶段不实现任何具体运维动作。
