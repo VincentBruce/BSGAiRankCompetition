@@ -202,6 +202,36 @@ public class Fabric8KubernetesAdapter implements KubernetesAdapter {
     }
 
     @Override
+    public boolean namespaceExists(String namespace) {
+        try {
+            return resourceClient().namespaceExists(namespace);
+        } catch (ExternalSystemException exception) {
+            throw exception;
+        } catch (Exception exception) {
+            throw KubernetesExceptionMapper.map(exception);
+        }
+    }
+
+    @Override
+    public List<KubernetesExistingResource> findExistingResources(
+            String namespace,
+            List<KubernetesResourceRef> resourceRefs) {
+        try {
+            List<KubernetesExistingResource> existing = new ArrayList<>();
+            for (KubernetesResourceRef ref : resourceRefs) {
+                if (namespace.equals(ref.namespace()) && resourceClient().resourceExists(ref)) {
+                    existing.add(new KubernetesExistingResource(ref.kind(), ref.namespace(), ref.name()));
+                }
+            }
+            return existing;
+        } catch (ExternalSystemException exception) {
+            throw exception;
+        } catch (Exception exception) {
+            throw KubernetesExceptionMapper.map(exception);
+        }
+    }
+
+    @Override
     public KubernetesOperationResult applyUnitSet(KubernetesUnitSetApplyRequest request) {
         try {
             KubernetesResourceRef ref = unitSetRef(request);
@@ -416,10 +446,12 @@ public class Fabric8KubernetesAdapter implements KubernetesAdapter {
         GenericKubernetesResource resource = new GenericKubernetesResource();
         resource.setApiVersion(request.apiVersion());
         resource.setKind(UNITSET_KIND);
+        Map<String, String> labels = new LinkedHashMap<>(request.labels());
+        labels.putAll(managedLabels(request.clusterId(), request.clusterName(), request.component()));
         resource.setMetadata(operationMetadata(
                 request.namespace(),
                 request.name(),
-                managedLabels(request.clusterId(), request.clusterName(), request.component()),
+                labels,
                 request.annotations()));
         resource.setAdditionalProperty("spec", request.spec());
         return resource;

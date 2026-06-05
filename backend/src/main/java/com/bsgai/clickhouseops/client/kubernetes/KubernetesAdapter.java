@@ -25,6 +25,16 @@ public interface KubernetesAdapter extends AutoCloseable {
             List<KubernetesResourceRef> topLevelResourceRefs,
             int limit);
 
+    default boolean namespaceExists(String namespace) {
+        throw new UnsupportedOperationException("Kubernetes namespace preflight is not supported by this adapter.");
+    }
+
+    default List<KubernetesExistingResource> findExistingResources(
+            String namespace,
+            List<KubernetesResourceRef> resourceRefs) {
+        throw new UnsupportedOperationException("Kubernetes residual resource preflight is not supported by this adapter.");
+    }
+
     default KubernetesOperationResult applyUnitSet(KubernetesUnitSetApplyRequest request) {
         throw new UnsupportedOperationException("Kubernetes write operations are not supported by this adapter.");
     }

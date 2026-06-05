@@ -7,15 +7,57 @@ import io.fabric8.kubernetes.api.model.Pod;
 import io.fabric8.kubernetes.api.model.Secret;
 import io.fabric8.kubernetes.api.model.Service;
 import io.fabric8.kubernetes.client.KubernetesClient;
+import io.fabric8.kubernetes.client.KubernetesClientException;
 import java.util.List;
 import java.util.Map;
 
 final class Fabric8KubernetesResourceClient implements KubernetesResourceClient {
 
+    private static final String POD_MONITOR_KIND = "PodMonitor";
+    private static final String POD_MONITOR_CRD_NAME = "podmonitors.monitoring.coreos.com";
+
     private final KubernetesClient client;
 
     Fabric8KubernetesResourceClient(KubernetesClient client) {
         this.client = client;
+    }
+
+    @Override
+    public boolean namespaceExists(String namespace) {
+        return client.namespaces().withName(namespace).get() != null;
+    }
+
+    @Override
+    public boolean resourceExists(KubernetesResourceRef ref) {
+        try {
+            if (POD_MONITOR_KIND.equals(ref.kind()) && !podMonitorCrdExists()) {
+                return false;
+            }
+            return switch (ref.kind()) {
+                case "Secret" -> client.secrets().inNamespace(ref.namespace()).withName(ref.name()).get() != null;
+                case "Pod" -> client.pods().inNamespace(ref.namespace()).withName(ref.name()).get() != null;
+                case "PersistentVolumeClaim" -> client.persistentVolumeClaims()
+                        .inNamespace(ref.namespace())
+                        .withName(ref.name())
+                        .get() != null;
+                case "Service" -> client.services().inNamespace(ref.namespace()).withName(ref.name()).get() != null;
+                case "ConfigMap" -> client.configMaps().inNamespace(ref.namespace()).withName(ref.name()).get() != null;
+                default -> getGeneric(ref) != null;
+            };
+        } catch (KubernetesClientException exception) {
+            if (POD_MONITOR_KIND.equals(ref.kind()) && exception.getCode() == 404) {
+                return false;
+            }
+            throw exception;
+        }
+    }
+
+    private boolean podMonitorCrdExists() {
+        return client.apiextensions()
+                .v1()
+                .customResourceDefinitions()
+                .withName(POD_MONITOR_CRD_NAME)
+                .get() != null;
     }
 
     @Override

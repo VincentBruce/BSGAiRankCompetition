@@ -1,7 +1,7 @@
 # PHASE 02.04_A SPEC - 集群创建计划契约
 
-- Version: `v0.9`
-- Status: `confirmed`
+- Version: `v1.0`
+- Status: `implemented`
 - Depends on:
   - `docs/01_03_persistence_foundation.md`
   - `docs/01_04_external_contract_foundation.md`
@@ -29,6 +29,7 @@
   - `v0.7` (2026-06-05, confirmed): 回填 runtime smoke test 结论 `CONFIG_INJECTION`；锁定预创建 credential Secret 与 ClickHouse config-template 的计划边界，允许进入实现。
   - `v0.8` (2026-06-05, confirmed): 补齐 package namespace 与 unit-agent AES Secret 契约；将 config-template 等集群级辅助资源 component 收敛为 `cluster`，避免越过 01.03 component 枚举。
   - `v0.9` (2026-06-05, confirmed): 补齐 ClickHouse config-template ConfigMap ownership labels；明确 labels 不改变 operator 的版本 annotation 保留逻辑。
+  - `v1.0` (2026-06-05, implemented): 完成 create internal command / plan、name planner、UnitSet / Secret / config-template reference builder、敏感值 generator、只读 preflight、plannedResourceRefs、taskStepPlan 与契约测试，标记本 phase 已实现。
 
 ---
 

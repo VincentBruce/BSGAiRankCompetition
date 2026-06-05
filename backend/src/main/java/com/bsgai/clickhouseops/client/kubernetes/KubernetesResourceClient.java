@@ -11,6 +11,14 @@ import java.util.Map;
 
 interface KubernetesResourceClient {
 
+    default boolean namespaceExists(String namespace) {
+        throw new UnsupportedOperationException("namespace preflight is not supported by this resource client");
+    }
+
+    default boolean resourceExists(KubernetesResourceRef ref) {
+        throw new UnsupportedOperationException("resource preflight is not supported by this resource client");
+    }
+
     GenericKubernetesResource getGeneric(KubernetesResourceRef ref);
 
     List<GenericKubernetesResource> listGeneric(String apiVersion, String kind, String namespace, Map<String, String> labels);
