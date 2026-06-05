@@ -7,7 +7,6 @@
   - `docs/01_03_persistence_foundation.md`
   - `docs/01_06_backend_package_organization.md`
   - `docs/02_01_cluster_read_model.md`
-  - `docs/design/DataModeling.md`
 - Changelog:
   - `v0.1` (2026-06-05, draft): 初版草案；定义任务中心只读 API、任务创建入口、状态机、单机 runner、step 记录、orphan active task 收口与测试门禁。
   - `v0.2` (2026-06-05, draft): 修正 orphan PENDING 收口与 Master sealed decision 对齐；移除同 type params 比较；收紧 active_task_guard 并发冲突处理、错误码编号与 handler timeout 限制。
@@ -72,7 +71,7 @@ Phase 02.02 的目标是交付后续业务任务共用的运行时底座。
 - 不实现扩容。
 - 不实现任务取消、重试、暂停、恢复 API。
 - 不实现分布式调度或跨实例 lease。
-- 除 `docs/design/DataModeling.md` 的 task 语义相关段落外，不读取其他 `docs/design/` 文档。
+- 不读取 `docs/design/`。
 - 不处理 `docs/ai-usage.md`。
 
 ---
@@ -100,7 +99,7 @@ Phase 02 全部为后端接口阶段。02.02 只交付任务运行时底座与�
 - 同 cluster 存在 active task 时，请求 type 相同返回已有 task，不比较 params，不修改在途任务参数；请求 type 不同返回冲突。
 - 本阶段只建立 runner 机制，不注册任何生产业务 handler。
 
-实现线程只允许读取 `docs/design/DataModeling.md` 中的 task 语义相关段落；不得主动读取其他 `docs/design/` 文档。若本 spec 与既有代码或 Master Spec 冲突，停止并回报用户。
+实现线程不得主动读取 `docs/design/`。若本 spec 与既有代码或 Master Spec 冲突，停止并回报用户。
 
 ### 2.3 最小接口
 
@@ -750,7 +749,7 @@ Manual review:
 - 确认 runner 不访问 Kubernetes / ClickHouse / Prometheus。
 - 确认 `workerConcurrency` 通过 bounded worker pool 表达真实单实例 handler 并发。
 - 确认 timeout sweep 在 worker handler 阻塞期间仍可由后续 poll 周期执行。
-- 确认实现期只读取 `docs/design/DataModeling.md` 中的 task 语义相关段落，未主动读取其他 `docs/design/` 文档。
+- 确认实现期未主动读取 `docs/design/` 文档。
 - 确认没有读取或提交 `docs/ai-usage.md`。
 - 确认响应 DTO 没有后端生成的展示文案字段。
 - 确认 task / step 状态机有穷举测试。
