@@ -226,10 +226,14 @@ class ClusterCreatePlanningContractTest {
         assertThat(sourceMatches("src/main/java/com/bsgai/clickhouseops/controller", "@(Put|Patch)Mapping"))
                 .isEmpty();
         try (var migrations = Files.list(Path.of("src/main/resources/db/migration"))) {
-            assertThat(migrations.filter(path -> path.getFileName().toString().endsWith(".sql")).map(Path::toString).toList())
+            assertThat(migrations.filter(path -> path.getFileName().toString().endsWith(".sql"))
+                            .map(Path::toString)
+                            .sorted()
+                            .toList())
                     .containsExactly(
                             "src/main/resources/db/migration/V1__persistence_foundation.sql",
-                            "src/main/resources/db/migration/V2__credential_backend.sql");
+                            "src/main/resources/db/migration/V2__credential_backend.sql",
+                            "src/main/resources/db/migration/V3__diagnosis_backend.sql");
         }
         assertThat(Files.readString(Path.of("pom.xml"))).doesNotContain("kubernetes-server-mock");
     }
