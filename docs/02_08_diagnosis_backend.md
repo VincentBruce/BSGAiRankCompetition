@@ -1,8 +1,9 @@
 # PHASE 02.08 SPEC - 诊断后端纵切
 
-- Version: `v1.0`
-- Status: `confirmed`
+- Version: `v1.1`
+- Status: `implemented`
 - Changelog:
+  - `v1.1` (2026-06-06, implemented): 完成诊断后端纵切，实现 V3 diagnosis 表、提交/历史列表/详情查询 API、`HEALTH_DIAGNOSIS` handler、6 个固定检查项与 diagnosis lifecycle reconciler，并通过 `./mvnw verify`。
   - `v1.0` (2026-06-05, confirmed): 用户确认诊断后端纵切作为单个完整 phase 实现，锁定任务化诊断、V3 诊断表、6 个固定检查项、错误语义与验收范围。
   - `v0.3` (2026-06-05, draft): 明确 credential 前置失败分支使用 `COLLECTION_FAILED` source，并统一 reconciler 终态迁移写 `finished_at`。
   - `v0.2` (2026-06-05, draft): 收紧诊断提交幂等键、credential RESETTING 判定、run 时间字段、verdict 聚合来源、Keeper 固定 3 与测试口径。
@@ -642,9 +643,9 @@ Tests must prove the following never enter persisted output:
 
 ## 15. Current Conclusion
 
-`confirmed`。
+`implemented`。
 
-本阶段作为单个完整 phase 实现：范围是后端诊断任务闭环，不包含监控图表、高风险写操作或自动修复。
+本阶段已作为单个完整 phase 实现：范围是后端诊断任务闭环，不包含监控图表、高风险写操作或自动修复。
 
 已确认的关键边界：
 
