@@ -9,8 +9,8 @@ import com.bsgai.clickhouseops.repository.support.RepositoryIntegrityException;
 import com.bsgai.clickhouseops.repository.support.RepositorySensitiveDataGuard;
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.util.LinkedHashMap;
 import java.time.LocalDateTime;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -88,6 +88,38 @@ public class OperationTaskRepository {
                 taskRowMapper));
     }
 
+    public OperationTaskPage findPage(
+            String clusterId,
+            OperationTaskType type,
+            OperationTaskStatus status,
+            int page,
+            int size) {
+        MapSqlParameterSource parameters = new MapSqlParameterSource()
+                .addValue("limit", size)
+                .addValue("offset", (page - 1) * size);
+        String whereClause = pageWhereClause(clusterId, type, status, parameters);
+        List<OperationTask> items = jdbcTemplate.query(
+                """
+                select id, cluster_id, type, status, failure_reason, params,
+                       deadline, started_at, finished_at, created_at
+                from operation_tasks
+                %s
+                order by created_at desc, id desc
+                limit :limit offset :offset
+                """.formatted(whereClause),
+                parameters,
+                taskRowMapper);
+        Long total = jdbcTemplate.queryForObject(
+                """
+                select count(*)
+                from operation_tasks
+                %s
+                """.formatted(whereClause),
+                parameters,
+                Long.class);
+        return new OperationTaskPage(items, total == null ? 0 : total);
+    }
+
     public Map<String, OperationTask> findLatestByClusterIds(List<String> clusterIds) {
         if (clusterIds.isEmpty()) {
             return Map.of();
@@ -127,6 +159,56 @@ public class OperationTaskRepository {
                 taskRowMapper));
     }
 
+    public List<OperationTask> findActiveTasks() {
+        return jdbcTemplate.query(
+                """
+                select id, cluster_id, type, status, failure_reason, params,
+                       deadline, started_at, finished_at, created_at
+                from operation_tasks
+                where status in ('PENDING', 'RUNNING')
+                order by created_at asc, id asc
+                """,
+                taskRowMapper);
+    }
+
+    public List<OperationTask> findExpiredActiveTasks(LocalDateTime now) {
+        return jdbcTemplate.query(
+                """
+                select id, cluster_id, type, status, failure_reason, params,
+                       deadline, started_at, finished_at, created_at
+                from operation_tasks
+                where status in ('PENDING', 'RUNNING')
+                  and deadline is not null
+                  and deadline < :now
+                order by created_at asc, id asc
+                """,
+                Map.of("now", now),
+                taskRowMapper);
+    }
+
+    @Transactional
+    public Optional<OperationTask> claimNextPending(LocalDateTime now) {
+        Optional<OperationTask> pending = single(jdbcTemplate.query(
+                """
+                select id, cluster_id, type, status, failure_reason, params,
+                       deadline, started_at, finished_at, created_at
+                from operation_tasks
+                where status = 'PENDING'
+                  and (deadline is null or deadline > :now)
+                order by created_at asc, id asc
+                limit 1
+                for update skip locked
+                """,
+                Map.of("now", now),
+                taskRowMapper));
+        if (pending.isEmpty()) {
+            return Optional.empty();
+        }
+        OperationTask task = pending.orElseThrow();
+        boolean updated = transitionStatus(task.id(), OperationTaskStatus.PENDING, OperationTaskStatus.RUNNING, null, now);
+        return updated ? findById(task.id()) : Optional.empty();
+    }
+
     @Transactional
     public boolean updateStatus(
             String id, OperationTaskStatus status, String failureReason, LocalDateTime finishedAt) {
@@ -145,6 +227,67 @@ public class OperationTaskRepository {
                         .addValue("failureReason", failureReason)
                         .addValue("finishedAt", finishedAt));
         return updatedRows == 1;
+    }
+
+    @Transactional
+    public boolean transitionStatus(
+            String id,
+            OperationTaskStatus expectedStatus,
+            OperationTaskStatus targetStatus,
+            String failureReason,
+            LocalDateTime now) {
+        RepositorySensitiveDataGuard.rejectFailureReason("failure_reason", failureReason);
+        int updatedRows = jdbcTemplate.update(
+                """
+                update operation_tasks
+                set status = :targetStatus,
+                    failure_reason = :failureReason,
+                    started_at = case
+                        when :targetStatus = 'RUNNING' and started_at is null then :now
+                        else started_at
+                    end,
+                    finished_at = case
+                        when :terminal = true and finished_at is null then :now
+                        else finished_at
+                    end
+                where id = :id
+                  and status = :expectedStatus
+                """,
+                new MapSqlParameterSource()
+                        .addValue("id", id)
+                        .addValue("expectedStatus", expectedStatus.name())
+                        .addValue("targetStatus", targetStatus.name())
+                        .addValue("failureReason", failureReason)
+                        .addValue("terminal", isTerminal(targetStatus))
+                        .addValue("now", now));
+        return updatedRows == 1;
+    }
+
+    private String pageWhereClause(
+            String clusterId,
+            OperationTaskType type,
+            OperationTaskStatus status,
+            MapSqlParameterSource parameters) {
+        StringBuilder where = new StringBuilder("where 1 = 1");
+        if (clusterId != null && !clusterId.isBlank()) {
+            where.append(" and cluster_id = :clusterId");
+            parameters.addValue("clusterId", clusterId);
+        }
+        if (type != null) {
+            where.append(" and type = :type");
+            parameters.addValue("type", type.name());
+        }
+        if (status != null) {
+            where.append(" and status = :status");
+            parameters.addValue("status", status.name());
+        }
+        return where.toString();
+    }
+
+    private boolean isTerminal(OperationTaskStatus status) {
+        return status == OperationTaskStatus.SUCCEEDED
+                || status == OperationTaskStatus.FAILED
+                || status == OperationTaskStatus.TIMEOUT;
     }
 
     private void lockExistingActiveCluster(String clusterId) {

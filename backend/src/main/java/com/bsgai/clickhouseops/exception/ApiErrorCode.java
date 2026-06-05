@@ -9,6 +9,8 @@ public enum ApiErrorCode {
     METHOD_NOT_SUPPORTED(HttpStatus.METHOD_NOT_ALLOWED, "-405001", "请求方法不支持"),
     UNSUPPORTED_MEDIA_TYPE(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "-415001", "媒体类型不支持"),
     CLUSTER_NOT_FOUND(HttpStatus.NOT_FOUND, "-404101", "集群不存在"),
+    TASK_NOT_FOUND(HttpStatus.NOT_FOUND, "-404102", "任务不存在"),
+    ACTIVE_TASK_CONFLICT(HttpStatus.CONFLICT, "-409101", "集群已有任务执行中"),
     KUBERNETES_RESOURCE_READ_FAILED(HttpStatus.BAD_GATEWAY, "-502101", "Kubernetes 资源读取失败"),
     INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "-620", "Java 内部系统异常");
 
