@@ -1,6 +1,6 @@
 # PHASE 02.04_A SPEC - 集群创建计划契约
 
-- Version: `v0.8`
+- Version: `v0.9`
 - Status: `confirmed`
 - Depends on:
   - `docs/01_03_persistence_foundation.md`
@@ -28,6 +28,7 @@
   - `v0.6` (2026-06-05, draft): 按 reference 源码复盘修正阻断原因；记录候选 `CONFIG_INJECTION` 路径，但因缺 runtime evidence 继续保持 draft。
   - `v0.7` (2026-06-05, confirmed): 回填 runtime smoke test 结论 `CONFIG_INJECTION`；锁定预创建 credential Secret 与 ClickHouse config-template 的计划边界，允许进入实现。
   - `v0.8` (2026-06-05, confirmed): 补齐 package namespace 与 unit-agent AES Secret 契约；将 config-template 等集群级辅助资源 component 收敛为 `cluster`，避免越过 01.03 component 枚举。
+  - `v0.9` (2026-06-05, confirmed): 补齐 ClickHouse config-template ConfigMap ownership labels；明确 labels 不改变 operator 的版本 annotation 保留逻辑。
 
 ---
 
@@ -403,10 +404,21 @@ Fields:
 | `source package namespace` | 02.04_B typed property `clickhouse-ops.cluster-create.package-namespace` |
 | `annotation kubectl.kubernetes.io/default-container-version` | `26.3.9.8` |
 
+Labels:
+
+```text
+app.kubernetes.io/managed-by=clickhouse-ops
+clickhouse-ops.upm.io/cluster-id={clusterId}
+clickhouse-ops.upm.io/cluster-name={clusterName}
+clickhouse-ops.upm.io/component=cluster
+```
+
 Transform contract:
 
 - Source template must be read at execution time from `{packageNamespace}/clickhouse-26.3.9.8-config-template`.
 - `packageNamespace` default is `upm-system` and is owned by 02.04_B typed properties.
+- Ownership labels are additive and must not replace or remove `kubectl.kubernetes.io/default-container-version`.
+- Operator retention remains determined by `kubectl.kubernetes.io/default-container-version=26.3.9.8`; ownership labels must not change that behavior.
 - Replace the `<users>` block:
   - `default` user: loopback-only networks, `no_password`, `access_management=1`.
   - `admin` user: remote network allowed, `password_sha256_hex` rendered from the credential Secret by `secretRead` + `sha256sum`, `access_management=1`.
@@ -626,6 +638,7 @@ Repository 只允许复用既有 active cluster 查询；若现有查询方法�
 - ClickHouse UnitSet spec 与 §4.3 一致。
 - Keeper / ClickHouse UnitSet 均引用 `{clusterName}-agent-aes` 的 `AES_SECRET_KEY`。
 - ClickHouse Keeper annotation 写入 `{clusterName}-keeper`。
+- ClickHouse config-template reference metadata、ownership labels、version annotation 与 component=`cluster` 正确。
 - component source value 使用小写。
 - API 大写 enum 不进入 DB / K8s source value。
 - `storageClass` 空与非空两种路径。

@@ -1,6 +1,6 @@
 # PHASE 02.04_B SPEC - 集群创建执行契约
 
-- Version: `v0.8`
+- Version: `v0.9`
 - Status: `confirmed`
 - Depends on:
   - `docs/01_02_backend_contract_foundation.md`
@@ -24,6 +24,7 @@
   - `v0.6` (2026-06-05, draft): 按 reference 源码复盘修正阻断原因；记录候选 `CONFIG_INJECTION` 路径，但因缺 runtime evidence 继续保持 draft。
   - `v0.7` (2026-06-05, confirmed): 回填 runtime smoke test 结论 `CONFIG_INJECTION`；锁定 Secret/config-template 前置执行顺序，允许进入实现。
   - `v0.8` (2026-06-05, confirmed): 补齐 package namespace 与 unit-agent AES Secret 执行契约；调整 CREATE steps 为先写 runtime Secrets 再创建 UnitSet。
+  - `v0.9` (2026-06-05, confirmed): 授权新增 ConfigMap read/apply 原语；锁定 config-template 读取、归属守卫、错误脱敏与测试要求。
 
 ---
 
@@ -62,7 +63,7 @@ Phase 02.04_B 的目标是交付集群创建后端纵切。
 - 执行 Keeper UnitSet apply。
 - 等待 Keeper UnitSet ready。
 - 写入 runtime Secrets：credential Secret 与 unit-agent AES Secret。
-- Apply ClickHouse config-template ConfigMap。
+- 读取 package namespace 的 ClickHouse config-template，并 apply 派生后的 cluster namespace ConfigMap。
 - 执行 ClickHouse UnitSet apply。
 - 等待 ClickHouse UnitSet ready。
 - 逐副本验证 generated password login success 与 empty password rejected。
@@ -399,7 +400,42 @@ Rules:
 - 不在 handler 中重写 UnitSet manifest。
 - 不因 apply 成功就认为 ready。
 
-### 7.2 Ready wait
+### 7.2 Config-template ConfigMap read / apply
+
+`APPLY_CLICKHOUSE_CONFIG_TEMPLATE` 必须通过 `KubernetesAdapter` 完成两步：
+
+1. 从 `{packageNamespace}/clickhouse-26.3.9.8-config-template` 读取 source ConfigMap；
+2. 将派生后的 `{clusterNamespace}/{clusterName}-clickhouse-config-template` apply 到目标 namespace。
+
+Source read rules:
+
+- `packageNamespace` 来自 `cluster-create.package-namespace`。
+- source ConfigMap missing -> step `FAILED`，task `FAILED`，cluster `CREATE_FAILED`。
+- source ConfigMap read exception -> step `FAILED`，task `FAILED`，cluster `CREATE_FAILED`。
+- source ConfigMap data 不得写入 task params、step result、failureReason、日志或 API response。
+- read exception 必须经 Kubernetes exception mapper 脱敏，`ExternalSystemException.cause` 必须为 `null`。
+
+Target apply rules:
+
+- target ConfigMap 必须写入 02.04_A §5.5 ownership labels。
+- target ConfigMap 必须写入 `kubectl.kubernetes.io/default-container-version=26.3.9.8`。
+- apply 前必须读取同名目标对象。
+- 目标不存在时，创建并返回 `APPLIED`。
+- 目标存在且 managed labels 匹配时，视为重入或更新，提交并返回 `APPLIED`。
+- 目标存在但 managed labels 不匹配时，返回 `OWNERSHIP_MISMATCH`，不得写入。
+- `OWNERSHIP_MISMATCH` -> step `FAILED`，task `FAILED`，cluster `CREATE_FAILED`。
+- Kubernetes write exception -> step `FAILED`，task `FAILED`，cluster `CREATE_FAILED`。
+- rendered password hash 不得进入 DB、API response、task params、step result、failureReason 或日志。
+
+Primitive boundary:
+
+- 允许在本阶段新增 ConfigMap read / apply request-result 类型。
+- Result status 复用 02.03：`APPLIED` / `OWNERSHIP_MISMATCH`。
+- 不新增 ConfigMap delete 原语。
+- 不新增业务错误码。
+- 不在 handler 中直接调用 fabric8。
+
+### 7.3 Ready wait
 
 Ready 条件：
 
@@ -575,6 +611,7 @@ GlobalExceptionHandler business payload handling
 ClusterRepository lifecycle update methods
 TaskCommandService deadline overload
 client.kubernetes UnitSet readiness mapping only for spec.units/status.readyUnits
+client.kubernetes ConfigMap source read and target apply primitives only for APPLY_CLICKHOUSE_CONFIG_TEMPLATE
 ```
 
 Readiness adapter fix:
@@ -585,6 +622,14 @@ Readiness adapter fix:
 - ready 必须读取 `status.readyUnits`。
 - 不得借此改写 02.01 API contract。
 - 不得扩大 Kubernetes read model。
+
+ConfigMap adapter extension:
+
+- 本阶段允许新增 `readConfigMap(namespace, name)` 用于读取 package source ConfigMap。
+- 本阶段允许新增 `applyConfigMap(request)` 用于提交目标 config-template ConfigMap。
+- `applyConfigMap` 必须复用 02.03 managed labels 与 ownership guard 语义。
+- `readConfigMap` / `applyConfigMap` exception 必须脱敏，且不得保留 raw cause。
+- 扩展范围仅服务 `APPLY_CLICKHOUSE_CONFIG_TEMPLATE`，不得新增通用业务 service 能力。
 
 禁止：
 
@@ -635,6 +680,11 @@ password persistence
 - Runtime Secrets 写入成功后才 apply Keeper。
 - Keeper apply 成功后才 wait Keeper。
 - Keeper ready 后才 apply ClickHouse config-template。
+- `APPLY_CLICKHOUSE_CONFIG_TEMPLATE` 先读取 package source ConfigMap，再 apply target ConfigMap。
+- source ConfigMap missing -> task failed + cluster `CREATE_FAILED`。
+- source ConfigMap read exception -> task failed + cluster `CREATE_FAILED`，failure reason 脱敏。
+- target ConfigMap ownership mismatch -> task failed + cluster `CREATE_FAILED`。
+- target ConfigMap apply exception -> task failed + cluster `CREATE_FAILED`，failure reason 脱敏。
 - ClickHouse config-template apply 成功后才 apply ClickHouse。
 - ClickHouse ready 后执行 `VERIFY_CLICKHOUSE_CREDENTIAL`。
 - `WRITE_RUNTIME_SECRETS` 失败不触发 Keeper / ClickHouse config-template / ClickHouse apply。
@@ -657,6 +707,7 @@ password persistence
 - logs 不包含 password。
 - Secret value 不得进入日志、异常、task params、step result 或 DB。
 - Unit-agent AES key 不得进入日志、异常、task params、step result、DB 或 API。
+- source ConfigMap data 不得进入日志、异常、task params、step result、failureReason 或 API。
 - Config-template rendered password hash 不得进入 DB、API response、task params、step result、failureReason 或 logs。
 
 ### 11.5 Lifecycle reconciler tests
@@ -677,6 +728,7 @@ password persistence
 - 未新增生产依赖。
 - 自动化测试未访问真实 Kubernetes。
 - 自动化测试未访问真实 ClickHouse。
+- handler / service 未直接调用 fabric8。
 - `docs/design/` 未作为实现输入。
 
 ### 11.7 Verification
