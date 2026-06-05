@@ -6,8 +6,10 @@ import com.bsgai.clickhouseops.repository.support.JdbcValues;
 import com.bsgai.clickhouseops.repository.support.RepositoryIntegrityException;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
@@ -57,6 +59,26 @@ public class ClusterResourceRepository {
                 """,
                 Map.of("clusterId", clusterId),
                 RESOURCE_ROW_MAPPER);
+    }
+
+    public Map<String, List<ClusterResource>> findByClusterIds(List<String> clusterIds) {
+        if (clusterIds.isEmpty()) {
+            return Map.of();
+        }
+        List<ClusterResource> resources = jdbcTemplate.query(
+                """
+                select id, cluster_id, kind, api_version, name, namespace, component, created_at
+                from cluster_resources
+                where cluster_id in (:clusterIds)
+                order by cluster_id, created_at, id
+                """,
+                Map.of("clusterIds", clusterIds),
+                RESOURCE_ROW_MAPPER);
+        Map<String, List<ClusterResource>> grouped = resources.stream()
+                .collect(Collectors.groupingBy(ClusterResource::clusterId, LinkedHashMap::new, Collectors.toList()));
+        Map<String, List<ClusterResource>> result = new LinkedHashMap<>();
+        clusterIds.forEach(clusterId -> result.put(clusterId, grouped.getOrDefault(clusterId, List.of())));
+        return result;
     }
 
     private void lockExistingActiveCluster(String clusterId) {

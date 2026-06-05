@@ -79,6 +79,11 @@ public class GlobalExceptionHandler {
         return error(ApiErrorCode.UNSUPPORTED_MEDIA_TYPE);
     }
 
+    @ExceptionHandler(BusinessException.class)
+    ResponseEntity<ApiResponse<Object>> handleBusinessException(BusinessException exception) {
+        return error(exception.errorCode());
+    }
+
     @ExceptionHandler(Exception.class)
     ResponseEntity<ApiResponse<Object>> handleUnexpectedException(Exception exception) {
         log.error("Unexpected API exception", exception);

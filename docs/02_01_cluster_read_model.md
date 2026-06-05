@@ -1,7 +1,7 @@
 # PHASE 02.01 SPEC - 集群只读模型
 
-- Version: `v1.0`
-- Status: `confirmed`
+- Version: `v1.1`
+- Status: `implemented`
 - Depends on:
   - `docs/01_02_backend_contract_foundation.md`
   - `docs/01_03_persistence_foundation.md`
@@ -13,6 +13,7 @@
   - `v0.3` (2026-06-04, draft): 明确 label key 来源于 TechDesign、派生资源发现采用标签优先 + owner/name 兜底、补齐 component 大小写映射与跳过 mutation testing 的理由。
   - `v0.4` (2026-06-04, draft): 补齐 CR status 不可读时的 readiness 映射、Event 时间戳兜底与 PVC 归属不明信号。
   - `v1.0` (2026-06-05, confirmed): 确认 02.01 集群只读模型边界、API 契约、K8s 发现规则、错误语义、测试范围与验收门禁可执行，进入实现。
+  - `v1.1` (2026-06-05, implemented): 完成集群列表、详情摘要、资源快照、Event 快照、只读聚合、错误映射与契约测试，实现边界与 02.01 confirmed spec 对齐。
 
 ---
 

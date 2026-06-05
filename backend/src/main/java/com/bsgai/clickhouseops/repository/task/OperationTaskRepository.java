@@ -9,6 +9,7 @@ import com.bsgai.clickhouseops.repository.support.RepositoryIntegrityException;
 import com.bsgai.clickhouseops.repository.support.RepositorySensitiveDataGuard;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.LinkedHashMap;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
@@ -71,6 +72,44 @@ public class OperationTaskRepository {
                 """,
                 Map.of("id", id),
                 taskRowMapper));
+    }
+
+    public Optional<OperationTask> findLatestByClusterId(String clusterId) {
+        return single(jdbcTemplate.query(
+                """
+                select id, cluster_id, type, status, failure_reason, params,
+                       deadline, started_at, finished_at, created_at
+                from operation_tasks
+                where cluster_id = :clusterId
+                order by created_at desc, id desc
+                limit 1
+                """,
+                Map.of("clusterId", clusterId),
+                taskRowMapper));
+    }
+
+    public Map<String, OperationTask> findLatestByClusterIds(List<String> clusterIds) {
+        if (clusterIds.isEmpty()) {
+            return Map.of();
+        }
+        List<OperationTask> tasks = jdbcTemplate.query(
+                """
+                select id, cluster_id, type, status, failure_reason, params,
+                       deadline, started_at, finished_at, created_at
+                from (
+                    select operation_tasks.*,
+                           row_number() over (partition by cluster_id order by created_at desc, id desc) as rn
+                    from operation_tasks
+                    where cluster_id in (:clusterIds)
+                ) ranked_tasks
+                where rn = 1
+                order by cluster_id
+                """,
+                Map.of("clusterIds", clusterIds),
+                taskRowMapper);
+        Map<String, OperationTask> result = new LinkedHashMap<>();
+        tasks.forEach(task -> result.put(task.clusterId(), task));
+        return result;
     }
 
     public Optional<OperationTask> findActiveByClusterId(String clusterId) {
