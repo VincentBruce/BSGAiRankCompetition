@@ -71,6 +71,26 @@ class TaskCommandServiceContractTest {
     }
 
     @Test
+    void createTaskCanUseBusinessSpecificTimeoutWithoutChangingDefaultOverload() {
+        OperationTask task = service.createTask(
+                "cluster-create",
+                OperationTaskType.CREATE,
+                JSON.objectNode().put("clusterId", "cluster-create"),
+                List.of(new TaskStepPlan("WRITE_RUNTIME_SECRETS", "secret:ch-a-credentials")),
+                Duration.ofMinutes(60));
+
+        assertThat(task.deadline()).isEqualTo(LocalDateTime.of(2026, 6, 1, 11, 30));
+
+        taskRepository.activeTask = null;
+        OperationTask defaultTimeoutTask = service.createTask(
+                "cluster-default",
+                OperationTaskType.CREATE,
+                JSON.objectNode().put("clusterId", "cluster-default"),
+                List.of(new TaskStepPlan("WRITE_RUNTIME_SECRETS", "secret:ch-b-credentials")));
+        assertThat(defaultTimeoutTask.deadline()).isEqualTo(LocalDateTime.of(2026, 6, 1, 11, 0));
+    }
+
+    @Test
     void sameClusterSameTypeActiveTaskReturnsExistingWithoutComparingParams() {
         OperationTask existing = task("task-existing", OperationTaskType.CREATE, OperationTaskStatus.RUNNING);
         taskRepository.activeTask = existing;

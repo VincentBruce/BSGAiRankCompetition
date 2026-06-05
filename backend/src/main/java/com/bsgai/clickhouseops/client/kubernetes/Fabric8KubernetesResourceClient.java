@@ -1,6 +1,7 @@
 package com.bsgai.clickhouseops.client.kubernetes;
 
 import io.fabric8.kubernetes.api.model.Event;
+import io.fabric8.kubernetes.api.model.ConfigMap;
 import io.fabric8.kubernetes.api.model.GenericKubernetesResource;
 import io.fabric8.kubernetes.api.model.PersistentVolumeClaim;
 import io.fabric8.kubernetes.api.model.Pod;
@@ -106,6 +107,19 @@ final class Fabric8KubernetesResourceClient implements KubernetesResourceClient 
         return client.secrets()
                 .inNamespace(secret.getMetadata().getNamespace())
                 .resource(secret)
+                .createOrReplace();
+    }
+
+    @Override
+    public ConfigMap getConfigMap(String namespace, String name) {
+        return client.configMaps().inNamespace(namespace).withName(name).get();
+    }
+
+    @Override
+    public ConfigMap applyConfigMap(ConfigMap configMap) {
+        return client.configMaps()
+                .inNamespace(configMap.getMetadata().getNamespace())
+                .resource(configMap)
                 .createOrReplace();
     }
 

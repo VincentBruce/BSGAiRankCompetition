@@ -21,7 +21,7 @@ public class ClusterCreatePlanner {
         this(() -> UUID.randomUUID().toString());
     }
 
-    ClusterCreatePlanner(Supplier<String> clusterIdSupplier) {
+    public ClusterCreatePlanner(Supplier<String> clusterIdSupplier) {
         this.clusterIdSupplier = clusterIdSupplier;
     }
 

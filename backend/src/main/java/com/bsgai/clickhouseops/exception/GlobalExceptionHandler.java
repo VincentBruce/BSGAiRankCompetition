@@ -81,6 +81,11 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(BusinessException.class)
     ResponseEntity<ApiResponse<Object>> handleBusinessException(BusinessException exception) {
+        if (exception.returnMessage() != null) {
+            return ResponseEntity
+                    .status(exception.errorCode().httpStatus())
+                    .body(ApiResponse.error(exception.errorCode(), exception.returnMessage()));
+        }
         return error(exception.errorCode());
     }
 

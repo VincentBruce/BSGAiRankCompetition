@@ -1,8 +1,8 @@
 package com.bsgai.clickhouseops.task;
 
-final class TaskDeadlineExceededException extends RuntimeException {
+public final class TaskDeadlineExceededException extends RuntimeException {
 
-    TaskDeadlineExceededException() {
+    public TaskDeadlineExceededException() {
         super("Task deadline exceeded", null, false, false);
     }
 }

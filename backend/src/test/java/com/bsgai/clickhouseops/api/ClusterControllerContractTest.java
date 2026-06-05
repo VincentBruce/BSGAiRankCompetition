@@ -29,11 +29,14 @@ import com.bsgai.clickhouseops.dto.cluster.ReadinessReasonCode;
 import com.bsgai.clickhouseops.dto.cluster.ReadinessStatus;
 import com.bsgai.clickhouseops.dto.cluster.ServicePortResponse;
 import com.bsgai.clickhouseops.dto.cluster.ServiceResourceResponse;
+import com.bsgai.clickhouseops.dto.cluster.create.ClusterCreateResponse;
+import com.bsgai.clickhouseops.dto.cluster.create.CreateClusterRequest;
 import com.bsgai.clickhouseops.exception.ApiErrorCode;
 import com.bsgai.clickhouseops.exception.BusinessException;
 import com.bsgai.clickhouseops.exception.GlobalExceptionHandler;
 import com.bsgai.clickhouseops.model.cluster.ClusterLifecyclePhase;
 import com.bsgai.clickhouseops.service.cluster.ClusterReadService;
+import com.bsgai.clickhouseops.service.cluster.create.ClusterCreateCommandService;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
@@ -57,6 +60,9 @@ class ClusterControllerContractTest {
 
     @Autowired
     private FakeClusterReadService clusterReadService;
+
+    @Autowired
+    private FakeClusterCreateCommandService clusterCreateCommandService;
 
     @Test
     void listClustersReturnsWrappedContractAndNoDisplayTextFields() throws Exception {
@@ -118,8 +124,91 @@ class ClusterControllerContractTest {
     }
 
     @Test
-    void onlyFourGetBusinessEndpointsExistInThisPhase() throws Exception {
-        mockMvc.perform(post("/api/clusters")).andExpect(status().isMethodNotAllowed());
+    void createClusterReturnsWrappedPendingTaskAndDefaultsMonitoringEnabled() throws Exception {
+        MvcResult result = mockMvc.perform(post("/api/clusters")
+                        .contentType("application/json")
+                        .content("""
+                                {
+                                  "name": "ch-prod",
+                                  "namespace": "analytics-prod",
+                                  "clickHouseReplicas": 2,
+                                  "clickHouseCpu": "2",
+                                  "clickHouseMemory": "4Gi",
+                                  "clickHouseDiskSize": "20Gi",
+                                  "storageClass": "standard"
+                                }
+                                """))
+                .andExpect(status().isOk())
+                .andReturn();
+
+        Map<String, Object> body = responseBody(result);
+        assertEnvelope(body);
+        assertTidHeaderMatchesBody(result, body);
+        assertThat(body.get("returnCode")).isEqualTo("0");
+        @SuppressWarnings("unchecked")
+        Map<String, Object> payload = (Map<String, Object>) body.get("returnMessage");
+        assertThat(payload)
+                .containsEntry("clusterId", "cluster-created")
+                .containsEntry("taskId", "task-created")
+                .containsEntry("taskStatus", "PENDING");
+        assertThat(clusterCreateCommandService.lastRequest.monitoringEnabled()).isTrue();
+        assertThat(result.getResponse().getContentAsString())
+                .doesNotContain("password")
+                .doesNotContain("manifest")
+                .doesNotContain("params")
+                .doesNotContain("secret")
+                .doesNotContain("token")
+                .doesNotContain("kubeconfig");
+    }
+
+    @Test
+    void createClusterValidationAndPreflightFailuresUseConfirmedBusinessCodes() throws Exception {
+        MvcResult invalid = mockMvc.perform(post("/api/clusters")
+                        .contentType("application/json")
+                        .content("""
+                                {
+                                  "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                                  "namespace": "analytics-prod",
+                                  "clickHouseReplicas": 2,
+                                  "clickHouseCpu": "2",
+                                  "clickHouseMemory": "4Gi",
+                                  "clickHouseDiskSize": "20Gi"
+                                }
+                                """))
+                .andExpect(status().isBadRequest())
+                .andReturn();
+        assertError(responseBody(invalid), "-400001", "参数校验错误");
+
+        assertCreateBusinessError("conflict", 409, "-409102", "集群名称冲突");
+        assertCreateBusinessError("missing-ns", 404, "-404103", "Kubernetes Namespace 不存在");
+    }
+
+    @Test
+    void createClusterResidualConflictReturnsBlockersPayloadWithoutSensitiveFields() throws Exception {
+        MvcResult result = mockMvc.perform(createRequest("residual"))
+                .andExpect(status().isConflict())
+                .andReturn();
+
+        Map<String, Object> body = responseBody(result);
+        assertEnvelope(body);
+        assertThat(body.get("returnCode")).isEqualTo("-409103");
+        @SuppressWarnings("unchecked")
+        Map<String, Object> payload = (Map<String, Object>) body.get("returnMessage");
+        assertThat(payload).containsEntry("message", "存在同名残留 Kubernetes 资源");
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> blockers = (List<Map<String, Object>>) payload.get("blockers");
+        assertThat(blockers).containsExactly(Map.of(
+                "kind", "UnitSet",
+                "namespace", "analytics-prod",
+                "name", "residual-clickhouse"));
+        assertThat(result.getResponse().getContentAsString())
+                .doesNotContain("password")
+                .doesNotContain("stack")
+                .doesNotContain("kubeconfig");
+    }
+
+    @Test
+    void onlyCreateAndReadBusinessEndpointsExistInThisPhase() throws Exception {
         mockMvc.perform(put("/api/clusters/cluster-a")).andExpect(status().isMethodNotAllowed());
         mockMvc.perform(patch("/api/clusters/cluster-a")).andExpect(status().isMethodNotAllowed());
         mockMvc.perform(delete("/api/clusters/cluster-a")).andExpect(status().isMethodNotAllowed());
@@ -142,11 +231,44 @@ class ClusterControllerContractTest {
         assertThat(payload).containsEntry(fieldName, expectedValue);
     }
 
+    private void assertCreateBusinessError(
+            String name,
+            int expectedStatus,
+            String expectedCode,
+            String expectedMessage) throws Exception {
+        MvcResult result = mockMvc.perform(createRequest(name))
+                .andExpect(status().is(expectedStatus))
+                .andReturn();
+        assertError(responseBody(result), expectedCode, expectedMessage);
+    }
+
+    private org.springframework.test.web.servlet.RequestBuilder createRequest(String name) {
+        return post("/api/clusters")
+                .contentType("application/json")
+                .content("""
+                        {
+                          "name": "%s",
+                          "namespace": "analytics-prod",
+                          "clickHouseReplicas": 2,
+                          "clickHouseCpu": "2",
+                          "clickHouseMemory": "4Gi",
+                          "clickHouseDiskSize": "20Gi",
+                          "storageClass": "standard",
+                          "monitoringEnabled": true
+                        }
+                        """.formatted(name));
+    }
+
     @TestConfiguration
     static class FakeServiceConfiguration {
         @Bean
         FakeClusterReadService clusterReadService() {
             return new FakeClusterReadService();
+        }
+
+        @Bean
+        FakeClusterCreateCommandService clusterCreateCommandService() {
+            return new FakeClusterCreateCommandService();
         }
     }
 
@@ -242,6 +364,36 @@ class ClusterControllerContractTest {
                             "clickHouseReady", 2,
                             "keeperExpected", 3,
                             "keeperReady", 3));
+        }
+    }
+
+    static final class FakeClusterCreateCommandService extends ClusterCreateCommandService {
+        private CreateClusterRequest lastRequest;
+
+        FakeClusterCreateCommandService() {
+            super(null, null, null, null, null, null, null);
+        }
+
+        @Override
+        public ClusterCreateResponse create(CreateClusterRequest request) {
+            lastRequest = request;
+            if ("conflict".equals(request.name())) {
+                throw new BusinessException(ApiErrorCode.CLUSTER_NAME_CONFLICT);
+            }
+            if ("missing-ns".equals(request.name())) {
+                throw new BusinessException(ApiErrorCode.KUBERNETES_NAMESPACE_NOT_FOUND);
+            }
+            if ("residual".equals(request.name())) {
+                throw new BusinessException(
+                        ApiErrorCode.CLUSTER_RESIDUAL_RESOURCE_EXISTS,
+                        Map.of(
+                                "message", "存在同名残留 Kubernetes 资源",
+                                "blockers", List.of(Map.of(
+                                        "kind", "UnitSet",
+                                        "namespace", request.namespace(),
+                                        "name", "residual-clickhouse"))));
+            }
+            return new ClusterCreateResponse("cluster-created", "task-created", "PENDING");
         }
     }
 }

@@ -1,0 +1,155 @@
+package com.bsgai.clickhouseops.service.cluster.create;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.bsgai.clickhouseops.config.task.TaskRuntimeStartupGate;
+import com.bsgai.clickhouseops.model.cluster.Cluster;
+import com.bsgai.clickhouseops.model.cluster.ClusterLifecyclePhase;
+import com.bsgai.clickhouseops.model.task.OperationTask;
+import com.bsgai.clickhouseops.model.task.OperationTaskStatus;
+import com.bsgai.clickhouseops.model.task.OperationTaskType;
+import com.bsgai.clickhouseops.repository.cluster.ClusterRepository;
+import com.bsgai.clickhouseops.repository.task.OperationTaskRepository;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import org.junit.jupiter.api.Test;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.JsonNodeFactory;
+
+class ClusterCreateLifecycleReconcilerContractTest {
+
+    private static final JsonNodeFactory JSON = JsonNodeFactory.instance;
+    private static final Clock CLOCK = Clock.fixed(
+            Instant.parse("2026-06-05T04:00:00Z"),
+            ZoneId.of("Asia/Shanghai"));
+    private static final LocalDateTime NOW = LocalDateTime.of(2026, 6, 5, 12, 0);
+
+    private final FakeClusterRepository clusterRepository = new FakeClusterRepository();
+    private final FakeTaskRepository taskRepository = new FakeTaskRepository();
+    private final TaskRuntimeStartupGate startupGate = new TaskRuntimeStartupGate();
+    private final ClusterCreateLifecycleReconciler reconciler = new ClusterCreateLifecycleReconciler(
+            clusterRepository,
+            taskRepository,
+            new ClusterCreateProperties(),
+            startupGate,
+            CLOCK);
+
+    @Test
+    void startupAndPeriodicReconcileCreatingClustersWithTerminalCreateTasks() {
+        startupGate.markReconciled();
+        clusterRepository.creating.add(cluster("cluster-failed", ClusterLifecyclePhase.CREATING));
+        clusterRepository.creating.add(cluster("cluster-timeout", ClusterLifecyclePhase.CREATING));
+        taskRepository.latestByCluster.put("cluster-failed", task("task-failed", "cluster-failed", OperationTaskStatus.FAILED));
+        taskRepository.latestByCluster.put("cluster-timeout", task("task-timeout", "cluster-timeout", OperationTaskStatus.TIMEOUT));
+
+        reconciler.reconcileOnce();
+
+        assertThat(clusterRepository.lifecycleUpdates)
+                .containsExactly(
+                        "cluster-failed:CREATING->CREATE_FAILED",
+                        "cluster-timeout:CREATING->CREATE_FAILED");
+    }
+
+    @Test
+    void activeCreateTasksAndClustersOutsideCreatingAreNotCollected() {
+        startupGate.markReconciled();
+        clusterRepository.creating.add(cluster("cluster-pending", ClusterLifecyclePhase.CREATING));
+        clusterRepository.creating.add(cluster("cluster-running-task", ClusterLifecyclePhase.CREATING));
+        clusterRepository.nonCreating.add(cluster("cluster-running", ClusterLifecyclePhase.RUNNING));
+        clusterRepository.nonCreating.add(cluster("cluster-deleted", ClusterLifecyclePhase.DELETED));
+        taskRepository.latestByCluster.put("cluster-pending", task("task-pending", "cluster-pending", OperationTaskStatus.PENDING));
+        taskRepository.latestByCluster.put("cluster-running-task", task("task-running", "cluster-running-task", OperationTaskStatus.RUNNING));
+
+        reconciler.reconcileOnce();
+
+        assertThat(clusterRepository.lifecycleUpdates).isEmpty();
+    }
+
+    @Test
+    void missingCreateTaskKeepsCreatingClusterForLaterInspection() {
+        startupGate.markReconciled();
+        clusterRepository.creating.add(cluster("cluster-no-task", ClusterLifecyclePhase.CREATING));
+
+        reconciler.reconcileOnce();
+
+        assertThat(clusterRepository.lifecycleUpdates).isEmpty();
+    }
+
+    private static Cluster cluster(String id, ClusterLifecyclePhase phase) {
+        return new Cluster(
+                id,
+                "ch-prod",
+                "analytics",
+                "26.3.9.8",
+                2,
+                3,
+                "500m",
+                "2Gi",
+                "100Gi",
+                null,
+                true,
+                phase,
+                NOW,
+                NOW,
+                phase == ClusterLifecyclePhase.DELETED ? NOW : null);
+    }
+
+    private static OperationTask task(String id, String clusterId, OperationTaskStatus status) {
+        return new OperationTask(
+                id,
+                clusterId,
+                OperationTaskType.CREATE,
+                status,
+                null,
+                JSON.objectNode(),
+                NOW.plusMinutes(10),
+                null,
+                status == OperationTaskStatus.FAILED || status == OperationTaskStatus.TIMEOUT ? NOW : null,
+                NOW.minusMinutes(1));
+    }
+
+    private static final class FakeClusterRepository extends ClusterRepository {
+        private final List<Cluster> creating = new ArrayList<>();
+        private final List<Cluster> nonCreating = new ArrayList<>();
+        private final List<String> lifecycleUpdates = new ArrayList<>();
+
+        private FakeClusterRepository() {
+            super(null);
+        }
+
+        @Override
+        public List<Cluster> findByLifecycle(ClusterLifecyclePhase lifecyclePhase) {
+            return lifecyclePhase == ClusterLifecyclePhase.CREATING ? List.copyOf(creating) : List.copyOf(nonCreating);
+        }
+
+        @Override
+        public boolean updateLifecycle(
+                String id,
+                ClusterLifecyclePhase expectedPhase,
+                ClusterLifecyclePhase targetPhase,
+                LocalDateTime updatedAt) {
+            lifecycleUpdates.add(id + ":" + expectedPhase + "->" + targetPhase);
+            return true;
+        }
+    }
+
+    private static final class FakeTaskRepository extends OperationTaskRepository {
+        private final Map<String, OperationTask> latestByCluster = new HashMap<>();
+
+        private FakeTaskRepository() {
+            super(null, new ObjectMapper());
+        }
+
+        @Override
+        public Optional<OperationTask> findLatestByClusterId(String clusterId) {
+            return Optional.ofNullable(latestByCluster.get(clusterId));
+        }
+    }
+}

@@ -10,7 +10,10 @@ public enum ApiErrorCode {
     UNSUPPORTED_MEDIA_TYPE(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "-415001", "媒体类型不支持"),
     CLUSTER_NOT_FOUND(HttpStatus.NOT_FOUND, "-404101", "集群不存在"),
     TASK_NOT_FOUND(HttpStatus.NOT_FOUND, "-404102", "任务不存在"),
+    KUBERNETES_NAMESPACE_NOT_FOUND(HttpStatus.NOT_FOUND, "-404103", "Kubernetes Namespace 不存在"),
     ACTIVE_TASK_CONFLICT(HttpStatus.CONFLICT, "-409101", "集群已有任务执行中"),
+    CLUSTER_NAME_CONFLICT(HttpStatus.CONFLICT, "-409102", "集群名称冲突"),
+    CLUSTER_RESIDUAL_RESOURCE_EXISTS(HttpStatus.CONFLICT, "-409103", "存在同名残留 Kubernetes 资源"),
     KUBERNETES_RESOURCE_READ_FAILED(HttpStatus.BAD_GATEWAY, "-502101", "Kubernetes 资源读取失败"),
     INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "-620", "Java 内部系统异常");
 

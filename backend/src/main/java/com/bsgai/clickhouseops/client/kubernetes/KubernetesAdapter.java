@@ -3,6 +3,7 @@ package com.bsgai.clickhouseops.client.kubernetes;
 import com.bsgai.clickhouseops.client.common.ExternalSystem;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 public interface KubernetesAdapter extends AutoCloseable {
 
@@ -45,6 +46,14 @@ public interface KubernetesAdapter extends AutoCloseable {
 
     default KubernetesOperationResult applySecret(KubernetesSecretApplyRequest request) {
         throw new UnsupportedOperationException("Kubernetes write operations are not supported by this adapter.");
+    }
+
+    default Optional<KubernetesConfigMapSnapshot> readConfigMap(String namespace, String name) {
+        throw new UnsupportedOperationException("Kubernetes ConfigMap reads are not supported by this adapter.");
+    }
+
+    default KubernetesOperationResult applyConfigMap(KubernetesConfigMapApplyRequest request) {
+        throw new UnsupportedOperationException("Kubernetes ConfigMap writes are not supported by this adapter.");
     }
 
     default KubernetesOperationResult deleteSecret(KubernetesSecretDeleteRequest request) {

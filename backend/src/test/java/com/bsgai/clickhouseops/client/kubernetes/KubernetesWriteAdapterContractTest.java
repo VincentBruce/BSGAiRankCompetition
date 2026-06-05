@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.bsgai.clickhouseops.client.common.ExternalErrorType;
 import com.bsgai.clickhouseops.client.common.ExternalSystemException;
+import io.fabric8.kubernetes.api.model.ConfigMap;
 import io.fabric8.kubernetes.api.model.Event;
 import io.fabric8.kubernetes.api.model.GenericKubernetesResource;
 import io.fabric8.kubernetes.api.model.ObjectMeta;
@@ -203,6 +204,85 @@ class KubernetesWriteAdapterContractTest {
     }
 
     @Test
+    void readConfigMapReturnsSourceDataAndMapsReadFailuresWithoutRawCause() {
+        resourceClient.configMapByKey.put(
+                configMapKey("upm-system", "clickhouse-26.3.9.8-config-template"),
+                configMap("upm-system", "clickhouse-26.3.9.8-config-template", Map.of(), Map.of("config.xml", "template-body"), Map.of()));
+
+        assertThat(adapter.readConfigMap("upm-system", "clickhouse-26.3.9.8-config-template"))
+                .hasValueSatisfying(configMap -> assertThat(configMap.data()).containsEntry("config.xml", "template-body"));
+        assertThat(adapter.readConfigMap("upm-system", "missing")).isEmpty();
+
+        resourceClient.configMapGetFailure = new KubernetesClientException("token raw password raw", 403, null);
+        assertThatThrownBy(() -> adapter.readConfigMap("upm-system", "clickhouse-26.3.9.8-config-template"))
+                .isInstanceOfSatisfying(ExternalSystemException.class, exception -> {
+                    assertThat(exception.getType()).isEqualTo(ExternalErrorType.FORBIDDEN);
+                    assertThat(exception.getCause()).isNull();
+                    assertThat(exception.getMessage().toLowerCase())
+                            .doesNotContain("token")
+                            .doesNotContain("password");
+                });
+    }
+
+    @Test
+    void applyConfigMapUsesManagedOwnershipAndVersionAnnotationWithoutExposingData() {
+        KubernetesConfigMapApplyRequest request = new KubernetesConfigMapApplyRequest(
+                NAMESPACE,
+                "ch-a-clickhouse-config-template",
+                CLUSTER_ID,
+                CLUSTER_NAME,
+                KubernetesResourceComponent.CLUSTER,
+                Map.of("users.xml", "rendered-password-hash"),
+                managedLabels("cluster"),
+                Map.of("kubectl.kubernetes.io/default-container-version", "26.3.9.8"));
+
+        KubernetesOperationResult result = adapter.applyConfigMap(request);
+
+        assertThat(result.status()).isEqualTo(KubernetesOperationStatus.APPLIED);
+        assertThat(result.toString()).doesNotContain("rendered-password-hash");
+        assertThat(request.toString()).doesNotContain("rendered-password-hash");
+        ConfigMap applied = resourceClient.configMapByKey.get(configMapKey(NAMESPACE, "ch-a-clickhouse-config-template"));
+        assertThat(applied.getData()).containsEntry("users.xml", "rendered-password-hash");
+        assertThat(applied.getMetadata().getLabels()).containsAllEntriesOf(managedLabels("cluster"));
+        assertThat(applied.getMetadata().getAnnotations())
+                .containsEntry("kubectl.kubernetes.io/default-container-version", "26.3.9.8");
+
+        resourceClient.configMapApplyCount = 0;
+        resourceClient.configMapByKey.put(
+                configMapKey(NAMESPACE, "ch-a-clickhouse-config-template"),
+                configMap(NAMESPACE, "ch-a-clickhouse-config-template", Map.of(KubernetesLabels.MANAGED_BY, "someone-else"), Map.of(), Map.of()));
+
+        KubernetesOperationResult mismatch = adapter.applyConfigMap(request);
+
+        assertThat(mismatch.status()).isEqualTo(KubernetesOperationStatus.OWNERSHIP_MISMATCH);
+        assertThat(resourceClient.configMapApplyCount).isZero();
+    }
+
+    @Test
+    void applyConfigMapMapsExternalFailuresWithoutKeepingRawCauseOrRenderedData() {
+        KubernetesConfigMapApplyRequest request = new KubernetesConfigMapApplyRequest(
+                NAMESPACE,
+                "ch-a-clickhouse-config-template",
+                CLUSTER_ID,
+                CLUSTER_NAME,
+                KubernetesResourceComponent.CLUSTER,
+                Map.of("users.xml", "rendered-password-hash"),
+                managedLabels("cluster"),
+                Map.of("kubectl.kubernetes.io/default-container-version", "26.3.9.8"));
+        resourceClient.configMapApplyFailure =
+                new KubernetesClientException("forbidden rendered-password-hash password", 403, null);
+
+        assertThatThrownBy(() -> adapter.applyConfigMap(request))
+                .isInstanceOfSatisfying(ExternalSystemException.class, exception -> {
+                    assertThat(exception.getType()).isEqualTo(ExternalErrorType.FORBIDDEN);
+                    assertThat(exception.getCause()).isNull();
+                    assertThat(exception.getMessage())
+                            .doesNotContain("rendered-password-hash")
+                            .doesNotContain("password");
+                });
+    }
+
+    @Test
     void deleteSecretChecksOwnershipAndTreatsMissingTargetsAsIdempotentNotFound() {
         KubernetesSecretDeleteRequest request = new KubernetesSecretDeleteRequest(NAMESPACE, "ch-a-credentials", CLUSTER_ID);
 
@@ -253,8 +333,8 @@ class KubernetesWriteAdapterContractTest {
     }
 
     @Test
-    void boundaryDoesNotIntroduceRestWriteEndpointsMigrationsOrDependencyChanges() throws IOException {
-        assertThat(sourceMatches("src/main/java/com/bsgai/clickhouseops/controller", "@(Post|Put|Patch|Delete)Mapping"))
+    void boundaryDoesNotIntroduceUnsafeWriteEndpointsMigrationsOrDependencyChanges() throws IOException {
+        assertThat(sourceMatches("src/main/java/com/bsgai/clickhouseops/controller", "@(Put|Patch|Delete)Mapping"))
                 .isEmpty();
         try (var migrations = Files.list(Path.of("src/main/resources/db/migration"))) {
             assertThat(migrations.filter(path -> path.getFileName().toString().endsWith(".sql")).map(Path::toString).toList())
@@ -304,6 +384,21 @@ class KubernetesWriteAdapterContractTest {
         return secret;
     }
 
+    private ConfigMap configMap(
+            String namespace,
+            String name,
+            Map<String, String> labels,
+            Map<String, String> data,
+            Map<String, String> annotations) {
+        ConfigMap configMap = new ConfigMap();
+        ObjectMeta metadata = metadata(name, labels);
+        metadata.setNamespace(namespace);
+        metadata.setAnnotations(annotations);
+        configMap.setMetadata(metadata);
+        configMap.setData(data);
+        return configMap;
+    }
+
     private Pod pod(String name, Map<String, String> labels) {
         Pod pod = new Pod();
         pod.setMetadata(metadata(name, labels));
@@ -332,6 +427,10 @@ class KubernetesWriteAdapterContractTest {
     }
 
     private String secretKey(String namespace, String name) {
+        return namespace + "|" + name;
+    }
+
+    private String configMapKey(String namespace, String name) {
         return namespace + "|" + name;
     }
 
@@ -369,8 +468,11 @@ class KubernetesWriteAdapterContractTest {
     private final class FakeKubernetesResourceClient implements KubernetesResourceClient {
         private final Map<String, GenericKubernetesResource> genericByKey = new HashMap<>();
         private final Map<String, Secret> secretByKey = new HashMap<>();
+        private final Map<String, ConfigMap> configMapByKey = new HashMap<>();
         private final Map<String, Pod> podByKey = new HashMap<>();
         private RuntimeException genericGetFailure;
+        private RuntimeException configMapGetFailure;
+        private RuntimeException configMapApplyFailure;
         private RuntimeException secretApplyFailure;
         private RuntimeException genericDeleteFailure;
         private RuntimeException secretDeleteFailure;
@@ -378,6 +480,7 @@ class KubernetesWriteAdapterContractTest {
         private int genericApplyCount;
         private int genericDeleteCount;
         private int secretApplyCount;
+        private int configMapApplyCount;
         private int secretDeleteCount;
         private int podDeleteCount;
 
@@ -431,6 +534,24 @@ class KubernetesWriteAdapterContractTest {
             secretApplyCount++;
             secretByKey.put(secretKey(secret.getMetadata().getNamespace(), secret.getMetadata().getName()), secret);
             return secret;
+        }
+
+        @Override
+        public ConfigMap getConfigMap(String namespace, String name) {
+            if (configMapGetFailure != null) {
+                throw configMapGetFailure;
+            }
+            return configMapByKey.get(configMapKey(namespace, name));
+        }
+
+        @Override
+        public ConfigMap applyConfigMap(ConfigMap configMap) {
+            if (configMapApplyFailure != null) {
+                throw configMapApplyFailure;
+            }
+            configMapApplyCount++;
+            configMapByKey.put(configMapKey(configMap.getMetadata().getNamespace(), configMap.getMetadata().getName()), configMap);
+            return configMap;
         }
 
         @Override

@@ -14,6 +14,7 @@ import com.bsgai.clickhouseops.repository.task.OperationTaskStepRepository;
 import com.bsgai.clickhouseops.task.TaskHandlerRegistry;
 import com.bsgai.clickhouseops.task.TaskStepPlan;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
@@ -54,16 +55,29 @@ public class TaskCommandService {
             OperationTaskType type,
             JsonNode params,
             List<TaskStepPlan> plannedSteps) {
+        return createTask(clusterId, type, params, plannedSteps, properties.getDefaultTimeout());
+    }
+
+    @Transactional
+    public OperationTask createTask(
+            String clusterId,
+            OperationTaskType type,
+            JsonNode params,
+            List<TaskStepPlan> plannedSteps,
+            Duration timeout) {
         validateRequest(type, params, plannedSteps);
+        if (timeout == null || timeout.isZero() || timeout.isNegative()) {
+            throw new IllegalArgumentException("timeout must be positive");
+        }
         Optional<OperationTask> activeTask = taskRepository.findActiveByClusterId(clusterId);
         if (activeTask.isPresent()) {
             return resolveActiveTask(type, activeTask.orElseThrow());
         }
         JsonNode safeParams = params == null ? JSON.objectNode() : params;
         try {
-            return insertNewTask(clusterId, type, safeParams, plannedSteps);
+            return insertNewTask(clusterId, type, safeParams, plannedSteps, timeout);
         } catch (DataIntegrityViolationException exception) {
-            return resolveAfterActiveGuardCollision(clusterId, type, safeParams, plannedSteps);
+            return resolveAfterActiveGuardCollision(clusterId, type, safeParams, plannedSteps, timeout);
         }
     }
 
@@ -86,13 +100,14 @@ public class TaskCommandService {
             String clusterId,
             OperationTaskType type,
             JsonNode params,
-            List<TaskStepPlan> plannedSteps) {
+            List<TaskStepPlan> plannedSteps,
+            Duration timeout) {
         Optional<OperationTask> activeTask = taskRepository.findActiveByClusterId(clusterId);
         if (activeTask.isPresent()) {
             return resolveActiveTask(type, activeTask.orElseThrow());
         }
         try {
-            return insertNewTask(clusterId, type, params, plannedSteps);
+            return insertNewTask(clusterId, type, params, plannedSteps, timeout);
         } catch (DataIntegrityViolationException retryFailure) {
             throw new BusinessException(ApiErrorCode.ACTIVE_TASK_CONFLICT);
         }
@@ -109,7 +124,8 @@ public class TaskCommandService {
             String clusterId,
             OperationTaskType type,
             JsonNode params,
-            List<TaskStepPlan> plannedSteps) {
+            List<TaskStepPlan> plannedSteps,
+            Duration timeout) {
         LocalDateTime now = LocalDateTime.now(clock);
         OperationTask task = new OperationTask(
                 newId(),
@@ -118,7 +134,7 @@ public class TaskCommandService {
                 OperationTaskStatus.PENDING,
                 null,
                 params,
-                now.plus(properties.getDefaultTimeout()),
+                now.plus(timeout),
                 null,
                 null,
                 now);

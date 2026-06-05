@@ -146,6 +146,44 @@ public class ClusterRepository {
         return new ClusterPage(items, total == null ? 0 : total);
     }
 
+    public List<Cluster> findByLifecycle(ClusterLifecyclePhase lifecyclePhase) {
+        return jdbcTemplate.query(
+                """
+                select id, name, namespace, ch_version, ch_replicas, keeper_replicas,
+                       ch_cpu, ch_memory, ch_disk_size, storage_class, monitoring_enabled,
+                       lifecycle_phase, created_at, updated_at, deleted_at
+                from clusters
+                where lifecycle_phase = :lifecyclePhase
+                  and deleted_at is null
+                order by created_at, id
+                """,
+                Map.of("lifecyclePhase", lifecyclePhase.name()),
+                CLUSTER_ROW_MAPPER);
+    }
+
+    @Transactional
+    public boolean updateLifecycle(
+            String id,
+            ClusterLifecyclePhase expectedPhase,
+            ClusterLifecyclePhase targetPhase,
+            LocalDateTime updatedAt) {
+        int updatedRows = jdbcTemplate.update(
+                """
+                update clusters
+                set lifecycle_phase = :targetPhase,
+                    updated_at = :updatedAt
+                where id = :id
+                  and lifecycle_phase = :expectedPhase
+                  and deleted_at is null
+                """,
+                Map.of(
+                        "id", id,
+                        "expectedPhase", expectedPhase.name(),
+                        "targetPhase", targetPhase.name(),
+                        "updatedAt", updatedAt));
+        return updatedRows == 1;
+    }
+
     @Transactional
     public boolean softDelete(String id, LocalDateTime deletedAt) {
         int updatedRows = jdbcTemplate.update(

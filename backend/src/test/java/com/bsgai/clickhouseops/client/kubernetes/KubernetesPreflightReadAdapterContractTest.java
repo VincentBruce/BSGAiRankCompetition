@@ -96,6 +96,7 @@ class KubernetesPreflightReadAdapterContractTest {
                 ref("v1", "PersistentVolumeClaim", "ch-prod-clickhouse-0-data", "clickhouse"),
                 ref("v1", "Service", "ch-prod-clickhouse-0-svc", "clickhouse"),
                 ref("v1", "ConfigMap", "ch-prod-clickhouse-config-template", "cluster"),
+                ref("v1", "ConfigMap", "ch-prod-clickhouse-config-template", "clickhouse"),
                 ref("v1", "PodTemplate", "ch-prod-clickhouse-podtemplate", "clickhouse"),
                 ref("monitoring.coreos.com/v1", "PodMonitor", "ch-prod-clickhouse-exporter-podmon", "clickhouse"));
     }

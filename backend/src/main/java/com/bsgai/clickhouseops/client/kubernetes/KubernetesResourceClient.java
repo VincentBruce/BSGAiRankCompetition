@@ -1,6 +1,7 @@
 package com.bsgai.clickhouseops.client.kubernetes;
 
 import io.fabric8.kubernetes.api.model.Event;
+import io.fabric8.kubernetes.api.model.ConfigMap;
 import io.fabric8.kubernetes.api.model.GenericKubernetesResource;
 import io.fabric8.kubernetes.api.model.PersistentVolumeClaim;
 import io.fabric8.kubernetes.api.model.Pod;
@@ -30,6 +31,14 @@ interface KubernetesResourceClient {
     Secret getSecret(String namespace, String name);
 
     Secret applySecret(Secret secret);
+
+    default ConfigMap getConfigMap(String namespace, String name) {
+        throw new UnsupportedOperationException("ConfigMap reads are not supported by this resource client");
+    }
+
+    default ConfigMap applyConfigMap(ConfigMap configMap) {
+        throw new UnsupportedOperationException("ConfigMap writes are not supported by this resource client");
+    }
 
     void deleteSecret(String namespace, String name);
 

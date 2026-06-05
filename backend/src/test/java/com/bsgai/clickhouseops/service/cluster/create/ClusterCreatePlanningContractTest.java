@@ -222,10 +222,8 @@ class ClusterCreatePlanningContractTest {
     }
 
     @Test
-    void boundaryDoesNotAddRestApiTaskHandlerMigrationOrProductionDependency() throws IOException {
-        assertThat(sourceMatches("src/main/java/com/bsgai/clickhouseops/controller", "@(Post|Put|Patch|Delete)Mapping"))
-                .isEmpty();
-        assertThat(sourceMatches("src/main/java/com/bsgai/clickhouseops/task", "OperationTaskType\\.CREATE"))
+    void boundaryDoesNotAddUnsafeRestApiMigrationOrProductionDependency() throws IOException {
+        assertThat(sourceMatches("src/main/java/com/bsgai/clickhouseops/controller", "@(Put|Patch|Delete)Mapping"))
                 .isEmpty();
         try (var migrations = Files.list(Path.of("src/main/resources/db/migration"))) {
             assertThat(migrations.filter(path -> path.getFileName().toString().endsWith(".sql")).map(Path::toString).toList())

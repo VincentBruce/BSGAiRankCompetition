@@ -1,7 +1,7 @@
 # PHASE 02.04_B SPEC - 集群创建执行契约
 
-- Version: `v0.9`
-- Status: `confirmed`
+- Version: `v1.0`
+- Status: `implemented`
 - Depends on:
   - `docs/01_02_backend_contract_foundation.md`
   - `docs/01_03_persistence_foundation.md`
@@ -25,6 +25,7 @@
   - `v0.7` (2026-06-05, confirmed): 回填 runtime smoke test 结论 `CONFIG_INJECTION`；锁定 Secret/config-template 前置执行顺序，允许进入实现。
   - `v0.8` (2026-06-05, confirmed): 补齐 package namespace 与 unit-agent AES Secret 执行契约；调整 CREATE steps 为先写 runtime Secrets 再创建 UnitSet。
   - `v0.9` (2026-06-05, confirmed): 授权新增 ConfigMap read/apply 原语；锁定 config-template 读取、归属守卫、错误脱敏与测试要求。
+  - `v1.0` (2026-06-05, implemented): 完成创建提交、CREATE task handler、ConfigMap read/apply、UnitSet readiness 字段修复、凭据验证与 lifecycle 收口实现。
 
 ---
 

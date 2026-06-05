@@ -7,6 +7,7 @@ import com.bsgai.clickhouseops.client.common.ExternalSystemException;
 import com.bsgai.clickhouseops.config.external.KubernetesExternalProperties;
 import com.bsgai.clickhouseops.dto.cluster.ReadinessReasonCode;
 import com.bsgai.clickhouseops.dto.cluster.ResourceReadinessStatus;
+import io.fabric8.kubernetes.api.model.ConfigMap;
 import io.fabric8.kubernetes.api.model.ContainerStatus;
 import io.fabric8.kubernetes.api.model.Event;
 import io.fabric8.kubernetes.api.model.GenericKubernetesResource;
@@ -34,6 +35,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -218,9 +220,13 @@ public class Fabric8KubernetesAdapter implements KubernetesAdapter {
             List<KubernetesResourceRef> resourceRefs) {
         try {
             List<KubernetesExistingResource> existing = new ArrayList<>();
+            Set<String> seen = new HashSet<>();
             for (KubernetesResourceRef ref : resourceRefs) {
                 if (namespace.equals(ref.namespace()) && resourceClient().resourceExists(ref)) {
-                    existing.add(new KubernetesExistingResource(ref.kind(), ref.namespace(), ref.name()));
+                    String key = ref.apiVersion() + "|" + ref.kind() + "|" + ref.namespace() + "|" + ref.name();
+                    if (seen.add(key)) {
+                        existing.add(new KubernetesExistingResource(ref.kind(), ref.namespace(), ref.name()));
+                    }
                 }
             }
             return existing;
@@ -289,6 +295,40 @@ public class Fabric8KubernetesAdapter implements KubernetesAdapter {
             throw sanitizeSecretException(exception, request);
         } catch (Exception exception) {
             throw sanitizeSecretException(KubernetesExceptionMapper.map(exception), request);
+        }
+    }
+
+    @Override
+    public Optional<KubernetesConfigMapSnapshot> readConfigMap(String namespace, String name) {
+        try {
+            ConfigMap configMap = readConfigMapTarget(namespace, name);
+            if (configMap == null) {
+                return Optional.empty();
+            }
+            return Optional.of(new KubernetesConfigMapSnapshot(
+                    namespace,
+                    name,
+                    configMap.getData() == null ? Map.of() : configMap.getData()));
+        } catch (ExternalSystemException exception) {
+            throw exception;
+        } catch (Exception exception) {
+            throw KubernetesExceptionMapper.map(exception);
+        }
+    }
+
+    @Override
+    public KubernetesOperationResult applyConfigMap(KubernetesConfigMapApplyRequest request) {
+        try {
+            ConfigMap existing = readConfigMapTarget(request.namespace(), request.name());
+            if (existing != null && !isOwnedByControlPlane(existing, request.clusterId())) {
+                return operationResult(KubernetesOperationStatus.OWNERSHIP_MISMATCH, "ConfigMap", request.namespace(), request.name());
+            }
+            resourceClient().applyConfigMap(toConfigMapResource(request));
+            return operationResult(KubernetesOperationStatus.APPLIED, "ConfigMap", request.namespace(), request.name());
+        } catch (ExternalSystemException exception) {
+            throw exception;
+        } catch (Exception exception) {
+            throw KubernetesExceptionMapper.map(exception);
         }
     }
 
@@ -388,6 +428,17 @@ public class Fabric8KubernetesAdapter implements KubernetesAdapter {
         }
     }
 
+    private ConfigMap readConfigMapTarget(String namespace, String name) {
+        try {
+            return resourceClient().getConfigMap(namespace, name);
+        } catch (Exception exception) {
+            if (isNotFound(exception)) {
+                return null;
+            }
+            throw exception;
+        }
+    }
+
     private boolean deleteGenericTarget(KubernetesResourceRef ref) {
         try {
             resourceClient().deleteGeneric(ref);
@@ -474,6 +525,21 @@ public class Fabric8KubernetesAdapter implements KubernetesAdapter {
             secret.setData(request.data());
         }
         return secret;
+    }
+
+    private ConfigMap toConfigMapResource(KubernetesConfigMapApplyRequest request) {
+        ConfigMap configMap = new ConfigMap();
+        configMap.setApiVersion("v1");
+        configMap.setKind("ConfigMap");
+        Map<String, String> labels = new LinkedHashMap<>(request.labels());
+        labels.putAll(managedLabels(request.clusterId(), request.clusterName(), request.component()));
+        configMap.setMetadata(operationMetadata(
+                request.namespace(),
+                request.name(),
+                labels,
+                request.annotations()));
+        configMap.setData(request.data());
+        return configMap;
     }
 
     private ObjectMeta operationMetadata(
@@ -601,8 +667,8 @@ public class Fabric8KubernetesAdapter implements KubernetesAdapter {
         if (resource == null) {
             return null;
         }
-        Integer desiredReplicas = integerValue(resource.get("spec", "replicas"));
-        Integer readyReplicas = integerValue(resource.get("status", "readyReplicas"));
+        Integer desiredReplicas = integerValue(resource.get("spec", "units"));
+        Integer readyReplicas = integerValue(resource.get("status", "readyUnits"));
         String observedStatus = stringValue(firstNonNull(
                 resource.get("status", "phase"),
                 resource.get("status", "status"),

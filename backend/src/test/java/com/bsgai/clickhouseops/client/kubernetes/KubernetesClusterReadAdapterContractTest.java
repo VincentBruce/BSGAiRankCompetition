@@ -48,8 +48,8 @@ class KubernetesClusterReadAdapterContractTest {
                 "UnitSet",
                 "ch-a-clickhouse",
                 labels("clickhouse"),
-                Map.of("replicas", 2),
-                Map.of("readyReplicas", 2, "phase", "Running"),
+                Map.of("units", 2),
+                Map.of("readyUnits", 2, "phase", "Running"),
                 List.of()));
         resourceClient.genericLists.put(
                 "Unit|" + CLUSTER.namespace(),
@@ -97,8 +97,8 @@ class KubernetesClusterReadAdapterContractTest {
                 "UnitSet",
                 "ch-a-keeper",
                 labels("keeper"),
-                Map.of("replicas", 3),
-                Map.of("readyReplicas", 2, "phase", "Reconciling"),
+                Map.of("units", 3),
+                Map.of("readyUnits", 2, "phase", "Reconciling"),
                 List.of()));
         resourceClient.genericLists.put(
                 "Unit|" + CLUSTER.namespace(),
@@ -130,7 +130,7 @@ class KubernetesClusterReadAdapterContractTest {
                 "UnitSet",
                 "ch-a-clickhouse",
                 labels("clickhouse"),
-                Map.of("replicas", 2),
+                Map.of("units", 2),
                 Map.of("phase", "Running"),
                 List.of()));
 
@@ -154,8 +154,8 @@ class KubernetesClusterReadAdapterContractTest {
                 "UnitSet",
                 "ch-a-clickhouse",
                 labels("clickhouse"),
-                Map.of("replicas", 2),
-                Map.of("readyReplicas", "unknown", "phase", "Running"),
+                Map.of("units", 2),
+                Map.of("readyUnits", "unknown", "phase", "Running"),
                 List.of()));
 
         Map<String, KubernetesReadinessSnapshot> readiness =
@@ -215,8 +215,8 @@ class KubernetesClusterReadAdapterContractTest {
                 "UnitSet",
                 "ch-a-clickhouse",
                 labels("clickhouse"),
-                Map.of("replicas", 2),
-                Map.of("readyReplicas", 2),
+                Map.of("units", 2),
+                Map.of("readyUnits", 2),
                 List.of()));
         resourceClient.genericLists.put(
                 "Unit|" + CLUSTER.namespace(),
