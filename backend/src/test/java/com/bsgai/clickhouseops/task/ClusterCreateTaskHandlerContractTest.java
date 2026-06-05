@@ -73,10 +73,7 @@ class ClusterCreateTaskHandlerContractTest {
 
     @Test
     void handlerExecutesConfirmedStepOrderAndMarksClusterRunningWithoutSensitiveStepResults() {
-        kubernetesAdapter.sourceConfigMap = Optional.of(new KubernetesConfigMapSnapshot(
-                "upm-system",
-                "clickhouse-26.3.9.8-config-template",
-                Map.of("users.xml", "<clickhouse><users><default><no_password/></default></users></clickhouse>")));
+        kubernetesAdapter.sourceConfigMap = sourceConfigMap();
 
         handler.execute(context(task("task-success")));
 
@@ -91,13 +88,20 @@ class ClusterCreateTaskHandlerContractTest {
                 "readUnitSets:ch-prod-clickhouse");
         assertThat(clickHouseSqlExecutor.targets)
                 .extracting(ClickHouseConnectionTarget::username)
-                .containsOnly("admin");
+                .containsExactly("admin", "admin", "default", "admin", "admin", "default");
         assertThat(clusterRepository.lifecycleUpdates)
                 .containsExactly("cluster-create:CREATING->RUNNING");
         assertThat(kubernetesAdapter.appliedConfigMap.annotations())
                 .containsEntry("kubectl.kubernetes.io/default-container-version", "26.3.9.8");
-        assertThat(kubernetesAdapter.appliedConfigMap.data().toString())
+        String renderedConfig = renderedConfig();
+        assertThat(renderedConfig)
                 .contains("password_sha256_hex")
+                .contains("sha256sum")
+                .contains("secretRead \"ch-prod-credentials\"")
+                .contains("<no_password/>")
+                .doesNotContainPattern("(?s)<password_sha256_hex>[0-9a-f]{64}</password_sha256_hex>")
+                .doesNotContainPattern("(?s)<default>\\s*<profile>default</profile>\\s*<networks>\\s*<ip>::/0</ip>")
+                .doesNotContain("max_concurrent_queries")
                 .doesNotContain(DeterministicSensitiveValueGenerator.PASSWORD);
         assertThat(serializedStepResults())
                 .doesNotContain(DeterministicSensitiveValueGenerator.PASSWORD)
@@ -143,10 +147,7 @@ class ClusterCreateTaskHandlerContractTest {
 
     @Test
     void targetConfigMapOwnershipMismatchFailsClusterAndSkipsClickHouseUnitSet() {
-        kubernetesAdapter.sourceConfigMap = Optional.of(new KubernetesConfigMapSnapshot(
-                "upm-system",
-                "clickhouse-26.3.9.8-config-template",
-                Map.of("users.xml", "template")));
+        kubernetesAdapter.sourceConfigMap = sourceConfigMap();
         kubernetesAdapter.configMapApplyStatus = KubernetesOperationStatus.OWNERSHIP_MISMATCH;
 
         assertThatThrownBy(() -> handler.execute(context(task("task-configmap-mismatch"))))
@@ -162,10 +163,7 @@ class ClusterCreateTaskHandlerContractTest {
 
     @Test
     void targetConfigMapApplyExceptionFailsClusterWithSanitizedReason() {
-        kubernetesAdapter.sourceConfigMap = Optional.of(new KubernetesConfigMapSnapshot(
-                "upm-system",
-                "clickhouse-26.3.9.8-config-template",
-                Map.of("users.xml", "template-body")));
+        kubernetesAdapter.sourceConfigMap = sourceConfigMap();
         kubernetesAdapter.configMapApplyFailure = ExternalSystemException.of(
                 ExternalSystem.KUBERNETES,
                 ExternalErrorType.FORBIDDEN,
@@ -206,15 +204,27 @@ class ClusterCreateTaskHandlerContractTest {
 
     @Test
     void credentialVerificationFailureMarksCreateFailedAndDoesNotDeleteResources() {
-        kubernetesAdapter.sourceConfigMap = Optional.of(new KubernetesConfigMapSnapshot(
-                "upm-system",
-                "clickhouse-26.3.9.8-config-template",
-                Map.of("users.xml", "template")));
-        clickHouseSqlExecutor.emptyPasswordAccepted = true;
+        kubernetesAdapter.sourceConfigMap = sourceConfigMap();
+        clickHouseSqlExecutor.adminEmptyCredentialAccepted = true;
 
         assertThatThrownBy(() -> handler.execute(context(task("task-verify-failure"))))
                 .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("Empty credential");
+                .hasMessageContaining("Admin empty credential");
+
+        assertThat(clusterRepository.lifecycleUpdates)
+                .containsExactly("cluster-create:CREATING->CREATE_FAILED");
+        assertThat(kubernetesAdapter.calls).noneMatch(call -> call.startsWith("delete"));
+        assertThat(serializedStepResults()).doesNotContain(DeterministicSensitiveValueGenerator.PASSWORD);
+    }
+
+    @Test
+    void defaultEmptyCredentialAcceptanceMarksCreateFailed() {
+        kubernetesAdapter.sourceConfigMap = sourceConfigMap();
+        clickHouseSqlExecutor.defaultEmptyCredentialAccepted = true;
+
+        assertThatThrownBy(() -> handler.execute(context(task("task-default-verify-failure"))))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("Default empty credential");
 
         assertThat(clusterRepository.lifecycleUpdates)
                 .containsExactly("cluster-create:CREATING->CREATE_FAILED");
@@ -224,10 +234,7 @@ class ClusterCreateTaskHandlerContractTest {
 
     @Test
     void credentialVerificationExternalFailureStoresGenericStepReason() {
-        kubernetesAdapter.sourceConfigMap = Optional.of(new KubernetesConfigMapSnapshot(
-                "upm-system",
-                "clickhouse-26.3.9.8-config-template",
-                Map.of("users.xml", "template")));
+        kubernetesAdapter.sourceConfigMap = sourceConfigMap();
         clickHouseSqlExecutor.authenticatedFailure = ExternalSystemException.of(
                 ExternalSystem.CLICKHOUSE,
                 ExternalErrorType.UNKNOWN,
@@ -304,6 +311,39 @@ class ClusterCreateTaskHandlerContractTest {
 
     private String serializedStepFailures() {
         return stepRepository.stepsByTask.values().toString();
+    }
+
+    private Optional<KubernetesConfigMapSnapshot> sourceConfigMap() {
+        return Optional.of(new KubernetesConfigMapSnapshot(
+                "upm-system",
+                "clickhouse-26.3.9.8-config-template",
+                Map.of("clickhouse", sourceTemplate())));
+    }
+
+    private String sourceTemplate() {
+        return """
+                <clickhouse>
+                  <profiles>
+                    <default>
+                      <max_threads>{{ getv "/settings/max_threads" }}</max_threads>
+                      <max_concurrent_queries>{{ getv "/settings/max_concurrent_queries" }}</max_concurrent_queries>
+                    </default>
+                  </profiles>
+                  <users>
+                    <default>
+                      <profile>default</profile>
+                      <networks>
+                        <ip>::/0</ip>
+                      </networks>
+                      <access_management>1</access_management>
+                    </default>
+                  </users>
+                </clickhouse>
+                """;
+    }
+
+    private String renderedConfig() {
+        return kubernetesAdapter.appliedConfigMap.data().get("clickhouse");
     }
 
     private static ClusterCreateProperties properties() {
@@ -427,7 +467,8 @@ class ClusterCreateTaskHandlerContractTest {
 
     private static final class FakeClickHouseSqlExecutor implements ClickHouseSqlExecutor {
         private final List<ClickHouseConnectionTarget> targets = new ArrayList<>();
-        private boolean emptyPasswordAccepted;
+        private boolean adminEmptyCredentialAccepted;
+        private boolean defaultEmptyCredentialAccepted;
         private RuntimeException authenticatedFailure;
 
         @Override
@@ -436,7 +477,17 @@ class ClusterCreateTaskHandlerContractTest {
             if (!target.credential().isEmpty() && authenticatedFailure != null) {
                 throw authenticatedFailure;
             }
-            if (target.credential().isEmpty() && !emptyPasswordAccepted) {
+            if (target.credential().isEmpty()
+                    && "admin".equals(target.username())
+                    && !adminEmptyCredentialAccepted) {
+                throw ExternalSystemException.of(
+                        ExternalSystem.CLICKHOUSE,
+                        ExternalErrorType.AUTHENTICATION_FAILED,
+                        "ClickHouse external call failed: AUTHENTICATION_FAILED");
+            }
+            if (target.credential().isEmpty()
+                    && "default".equals(target.username())
+                    && !defaultEmptyCredentialAccepted) {
                 throw ExternalSystemException.of(
                         ExternalSystem.CLICKHOUSE,
                         ExternalErrorType.AUTHENTICATION_FAILED,

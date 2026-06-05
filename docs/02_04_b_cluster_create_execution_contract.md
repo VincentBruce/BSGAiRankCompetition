@@ -1,6 +1,6 @@
 # PHASE 02.04_B SPEC - 集群创建执行契约
 
-- Version: `v1.0`
+- Version: `v1.1`
 - Status: `implemented`
 - Depends on:
   - `docs/01_02_backend_contract_foundation.md`
@@ -26,6 +26,7 @@
   - `v0.8` (2026-06-05, confirmed): 补齐 package namespace 与 unit-agent AES Secret 执行契约；调整 CREATE steps 为先写 runtime Secrets 再创建 UnitSet。
   - `v0.9` (2026-06-05, confirmed): 授权新增 ConfigMap read/apply 原语；锁定 config-template 读取、归属守卫、错误脱敏与测试要求。
   - `v1.0` (2026-06-05, implemented): 完成创建提交、CREATE task handler、ConfigMap read/apply、UnitSet readiness 字段修复、凭据验证与 lifecycle 收口实现。
+  - `v1.1` (2026-06-05, implemented): 修正 review 反馈；ConfigMap transform 改为替换 source `<users>` block 并保留 `secretRead + sha256sum` 运行时渲染，VERIFY 补充 default 空凭据远程拒绝检查。
 
 ---
 
@@ -67,7 +68,7 @@ Phase 02.04_B 的目标是交付集群创建后端纵切。
 - 读取 package namespace 的 ClickHouse config-template，并 apply 派生后的 cluster namespace ConfigMap。
 - 执行 ClickHouse UnitSet apply。
 - 等待 ClickHouse UnitSet ready。
-- 逐副本验证 generated password login success 与 empty password rejected。
+- 逐副本验证 admin generated password login success、admin empty password rejected、default empty password rejected。
 - 成功后更新 lifecycle 为 `RUNNING`。
 - 失败 / timeout / orphan 后更新 lifecycle 为 `CREATE_FAILED`。
 - 新增 API / service / handler / repository contract tests。
@@ -363,7 +364,7 @@ Steps:
 | 4 | `APPLY_CLICKHOUSE_CONFIG_TEMPLATE` | 从运行时 package template 派生并 apply `{clusterName}-clickhouse-config-template` |
 | 5 | `CREATE_CLICKHOUSE_UNITSET` | 调用 02.03 `applyUnitSet(clickhouse)` |
 | 6 | `WAIT_CLICKHOUSE_READY` | 等待 ClickHouse UnitSet ready |
-| 7 | `VERIFY_CLICKHOUSE_CREDENTIAL` | 逐副本验证 generated password 成功、empty password 拒绝 |
+| 7 | `VERIFY_CLICKHOUSE_CREDENTIAL` | 逐副本验证 admin generated password 成功、admin empty password 拒绝、default empty password 拒绝 |
 | 8 | `MARK_CLUSTER_RUNNING` | 更新 cluster lifecycle 为 `RUNNING` |
 
 Credential steps rule:
@@ -426,7 +427,7 @@ Target apply rules:
 - 目标存在但 managed labels 不匹配时，返回 `OWNERSHIP_MISMATCH`，不得写入。
 - `OWNERSHIP_MISMATCH` -> step `FAILED`，task `FAILED`，cluster `CREATE_FAILED`。
 - Kubernetes write exception -> step `FAILED`，task `FAILED`，cluster `CREATE_FAILED`。
-- rendered password hash 不得进入 DB、API response、task params、step result、failureReason 或日志。
+- rendered password hash 不得进入 DB、API response、task params、step result、failureReason、日志或静态 ConfigMap data；ConfigMap 只能保存 `secretRead + sha256sum` 模板表达式。
 
 Primitive boundary:
 
@@ -532,8 +533,8 @@ Rules:
 - `WRITE_RUNTIME_SECRETS` 在 handler 执行期生成密码和 unit-agent AES key，并写入两个 Secrets；task params / DB / logs 不保存 Secret values。
 - `APPLY_CLICKHOUSE_CONFIG_TEMPLATE` 从 `cluster-create.package-namespace` 下运行时 package config-template 派生并受控转换，不复制 reference template 到生产源码。
 - Config-template annotation `kubectl.kubernetes.io/default-container-version` 必须等于 ClickHouse UnitSet `spec.version`。
-- Transform must keep `default` loopback-only with `no_password`, add generated-password `admin`, and remove unsupported `max_concurrent_queries`.
-- `VERIFY_CLICKHOUSE_CREDENTIAL` 必须逐副本验证 generated password login success 与 empty password rejected。
+- Transform must replace the source `<users>` block, keep `default` loopback-only with `no_password`, add generated-password `admin` through `secretRead + sha256sum`, and remove unsupported `max_concurrent_queries`.
+- `VERIFY_CLICKHOUSE_CREDENTIAL` 必须逐副本验证 admin generated password login success、admin empty password rejected、default empty password rejected。
 
 ### 8.4 Security window
 
@@ -709,7 +710,7 @@ password persistence
 - Secret value 不得进入日志、异常、task params、step result 或 DB。
 - Unit-agent AES key 不得进入日志、异常、task params、step result、DB 或 API。
 - source ConfigMap data 不得进入日志、异常、task params、step result、failureReason 或 API。
-- Config-template rendered password hash 不得进入 DB、API response、task params、step result、failureReason 或 logs。
+- Config-template rendered password hash 不得进入 DB、API response、task params、step result、failureReason、logs 或静态 ConfigMap data；ConfigMap 只能保存 `secretRead + sha256sum` 模板表达式。
 
 ### 11.5 Lifecycle reconciler tests
 

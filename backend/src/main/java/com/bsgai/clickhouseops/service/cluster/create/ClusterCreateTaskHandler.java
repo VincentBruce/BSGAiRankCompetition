@@ -22,15 +22,14 @@ import com.bsgai.clickhouseops.repository.cluster.ClusterRepository;
 import com.bsgai.clickhouseops.task.TaskDeadlineExceededException;
 import com.bsgai.clickhouseops.task.TaskExecutionContext;
 import com.bsgai.clickhouseops.task.TaskHandler;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.JsonNodeFactory;
@@ -41,6 +40,7 @@ public class ClusterCreateTaskHandler implements TaskHandler {
 
     private static final JsonNodeFactory JSON = JsonNodeFactory.instance;
     private static final String SELECT_ONE = "SELECT 1";
+    private static final Pattern USERS_BLOCK = Pattern.compile("(?s)<users>.*?</users>");
 
     private final ClusterCreatePlanner planner;
     private final KubernetesAdapter kubernetesAdapter;
@@ -79,7 +79,7 @@ public class ClusterCreateTaskHandler implements TaskHandler {
         RuntimeValues runtimeValues = writeRuntimeSecrets(context, plan);
         applyUnitSet(context, "CREATE_KEEPER_UNITSET", plan.keeperUnitSetApplyRequest());
         waitReady(context, "WAIT_KEEPER_READY", unitSetRef(plan, plan.keeperUnitSetApplyRequest()), plan.keeperReplicas());
-        applyConfigTemplate(context, plan, runtimeValues.password());
+        applyConfigTemplate(context, plan);
         applyUnitSet(context, "CREATE_CLICKHOUSE_UNITSET", plan.clickHouseUnitSetApplyRequest());
         waitReady(context, "WAIT_CLICKHOUSE_READY", unitSetRef(plan, plan.clickHouseUnitSetApplyRequest()), plan.clickHouseReplicas());
         verifyCredential(context, plan, runtimeValues.password());
@@ -136,7 +136,7 @@ public class ClusterCreateTaskHandler implements TaskHandler {
         });
     }
 
-    private void applyConfigTemplate(TaskExecutionContext context, ClusterCreatePlan plan, String password) {
+    private void applyConfigTemplate(TaskExecutionContext context, ClusterCreatePlan plan) {
         runStep(context, "APPLY_CLICKHOUSE_CONFIG_TEMPLATE", () -> {
             Optional<KubernetesConfigMapSnapshot> source = kubernetesAdapter.readConfigMap(
                     properties.getPackageNamespace(),
@@ -150,7 +150,7 @@ public class ClusterCreateTaskHandler implements TaskHandler {
                     plan.clusterId(),
                     plan.clusterName(),
                     KubernetesResourceComponent.CLUSTER,
-                    renderConfigTemplate(source.orElseThrow().data(), password),
+                    renderConfigTemplate(source.orElseThrow().data(), plan.credentialSecretRef()),
                     plan.clickHouseConfigTemplateRef().labels(),
                     plan.clickHouseConfigTemplateRef().annotations());
             KubernetesOperationResult result = kubernetesAdapter.applyConfigMap(request);
@@ -163,10 +163,21 @@ public class ClusterCreateTaskHandler implements TaskHandler {
         });
     }
 
-    private Map<String, String> renderConfigTemplate(Map<String, String> sourceData, String password) {
+    private Map<String, String> renderConfigTemplate(Map<String, String> sourceData, ClusterSecretRef credentialSecretRef) {
         Map<String, String> rendered = new LinkedHashMap<>();
-        sourceData.forEach((key, value) -> rendered.put(key, stripUnsupportedSettings(value)));
-        rendered.put("users.d/clickhouse-ops-admin.xml", adminUserConfig(sha256Hex(password)));
+        boolean replacedUsersBlock = false;
+        for (Map.Entry<String, String> entry : sourceData.entrySet()) {
+            String value = stripUnsupportedSettings(entry.getValue());
+            Matcher usersBlock = USERS_BLOCK.matcher(value);
+            if (usersBlock.find()) {
+                value = usersBlock.replaceFirst(Matcher.quoteReplacement(usersConfig(credentialSecretRef)));
+                replacedUsersBlock = true;
+            }
+            rendered.put(entry.getKey(), value);
+        }
+        if (!replacedUsersBlock) {
+            throw new IllegalStateException("ConfigMap source users block is missing");
+        }
         return rendered;
     }
 
@@ -177,16 +188,17 @@ public class ClusterCreateTaskHandler implements TaskHandler {
         return value.replaceAll("(?m)^.*max_concurrent_queries.*(?:\\R|$)", "");
     }
 
-    private String adminUserConfig(String passwordHash) {
+    private String usersConfig(ClusterSecretRef credentialSecretRef) {
         return """
-                <clickhouse>
                   <users>
                     <default>
+                      <profile>default</profile>
                       <networks>
                         <ip>127.0.0.1</ip>
                         <ip>::1</ip>
                       </networks>
                       <no_password/>
+                      <access_management>1</access_management>
                     </default>
                     <admin>
                       <password_sha256_hex>%s</password_sha256_hex>
@@ -196,8 +208,12 @@ public class ClusterCreateTaskHandler implements TaskHandler {
                       </networks>
                     </admin>
                   </users>
-                </clickhouse>
-                """.formatted(passwordHash);
+                """.formatted(passwordHashTemplate(credentialSecretRef));
+    }
+
+    private String passwordHashTemplate(ClusterSecretRef credentialSecretRef) {
+        return "{{ sha256sum (secretRead \"%s\" (getenv \"NAMESPACE\") \"%s\") }}"
+                .formatted(credentialSecretRef.name(), credentialSecretRef.dataKey());
     }
 
     private void waitReady(
@@ -255,23 +271,33 @@ public class ClusterCreateTaskHandler implements TaskHandler {
         runStep(context, "VERIFY_CLICKHOUSE_CREDENTIAL", () -> {
             for (int index = 0; index < plan.clickHouseReplicas(); index++) {
                 String unitName = plan.names().clickHouseUnitSetName() + "-" + index;
-                ClickHouseConnectionTarget authenticated = connectionTarget(plan, unitName, password);
-                executeCredentialQuery(authenticated);
-                try {
-                    executeCredentialQuery(connectionTarget(plan, unitName, ""));
-                    throw new IllegalStateException("Empty credential was accepted");
-                } catch (ExternalSystemException exception) {
-                    if (exception.getType() != ExternalErrorType.AUTHENTICATION_FAILED) {
-                        throw exception;
-                    }
-                }
+                executeCredentialQuery(connectionTarget(plan, unitName, "admin", password));
+                expectAuthenticationRejected(
+                        connectionTarget(plan, unitName, "admin", ""),
+                        "Admin empty credential was accepted");
+                expectAuthenticationRejected(
+                        connectionTarget(plan, unitName, "default", ""),
+                        "Default empty credential was accepted");
             }
             ObjectNode result = JSON.objectNode();
             result.put("credentialVerified", true);
-            result.put("emptyCredentialRejected", true);
+            result.put("adminEmptyCredentialRejected", true);
+            result.put("defaultEmptyCredentialRejected", true);
             result.put("replicaCount", plan.clickHouseReplicas());
             return new StepValue<>(null, result);
         });
+    }
+
+    private void expectAuthenticationRejected(ClickHouseConnectionTarget target, String acceptedMessage) {
+        try {
+            executeCredentialQuery(target);
+            throw new IllegalStateException(acceptedMessage);
+        } catch (ExternalSystemException exception) {
+            if (exception.getType() != ExternalErrorType.AUTHENTICATION_FAILED
+                    && exception.getType() != ExternalErrorType.FORBIDDEN) {
+                throw exception;
+            }
+        }
     }
 
     private void executeCredentialQuery(ClickHouseConnectionTarget target) {
@@ -284,13 +310,17 @@ public class ClusterCreateTaskHandler implements TaskHandler {
         }
     }
 
-    private ClickHouseConnectionTarget connectionTarget(ClusterCreatePlan plan, String unitName, String credential) {
+    private ClickHouseConnectionTarget connectionTarget(
+            ClusterCreatePlan plan,
+            String unitName,
+            String username,
+            String credential) {
         String headlessService = plan.names().clickHouseUnitSetName() + "-headless-svc";
         String jdbcUrl = properties.getJdbcUrlTemplate()
                 .replace("{unitName}", unitName)
                 .replace("{headlessService}", headlessService)
                 .replace("{namespace}", plan.namespace());
-        return new ClickHouseConnectionTarget(jdbcUrl, "admin", credential);
+        return new ClickHouseConnectionTarget(jdbcUrl, username, credential);
     }
 
     private void markRunning(TaskExecutionContext context, String clusterId) {
@@ -380,23 +410,6 @@ public class ClusterCreateTaskHandler implements TaskHandler {
     private boolean bool(JsonNode node, String field, boolean defaultValue) {
         JsonNode value = node.get(field);
         return value == null ? defaultValue : value.asBoolean();
-    }
-
-    private String sha256Hex(String value) {
-        try {
-            MessageDigest digest = MessageDigest.getInstance("SHA-256");
-            byte[] hashed = digest.digest(value.getBytes(StandardCharsets.UTF_8));
-            char[] hex = new char[hashed.length * 2];
-            char[] alphabet = "0123456789abcdef".toCharArray();
-            for (int index = 0; index < hashed.length; index++) {
-                int unsigned = hashed[index] & 0xff;
-                hex[index * 2] = alphabet[unsigned >>> 4];
-                hex[index * 2 + 1] = alphabet[unsigned & 0x0f];
-            }
-            return new String(hex);
-        } catch (NoSuchAlgorithmException exception) {
-            throw new IllegalStateException("SHA-256 is unavailable");
-        }
     }
 
     private record RuntimeValues(String password, String aesKey) {
