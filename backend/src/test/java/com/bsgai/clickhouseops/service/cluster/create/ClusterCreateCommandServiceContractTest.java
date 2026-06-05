@@ -9,11 +9,14 @@ import com.bsgai.clickhouseops.exception.ApiErrorCode;
 import com.bsgai.clickhouseops.exception.BusinessException;
 import com.bsgai.clickhouseops.model.cluster.Cluster;
 import com.bsgai.clickhouseops.model.cluster.ClusterLifecyclePhase;
+import com.bsgai.clickhouseops.model.credential.Credential;
+import com.bsgai.clickhouseops.model.credential.CredentialStatus;
 import com.bsgai.clickhouseops.model.resource.ClusterResource;
 import com.bsgai.clickhouseops.model.task.OperationTask;
 import com.bsgai.clickhouseops.model.task.OperationTaskStatus;
 import com.bsgai.clickhouseops.model.task.OperationTaskType;
 import com.bsgai.clickhouseops.repository.cluster.ClusterRepository;
+import com.bsgai.clickhouseops.repository.credential.CredentialRepository;
 import com.bsgai.clickhouseops.repository.resource.ClusterResourceRepository;
 import com.bsgai.clickhouseops.repository.task.OperationTaskRepository;
 import com.bsgai.clickhouseops.service.task.TaskCommandService;
@@ -39,6 +42,7 @@ class ClusterCreateCommandServiceContractTest {
             ZoneId.of("Asia/Shanghai"));
 
     private final FakeClusterRepository clusterRepository = new FakeClusterRepository();
+    private final FakeCredentialRepository credentialRepository = new FakeCredentialRepository();
     private final FakeResourceRepository resourceRepository = new FakeResourceRepository();
     private final FakePreflightService preflightService = new FakePreflightService();
     private final FakeTaskRepository taskRepository = new FakeTaskRepository();
@@ -48,6 +52,7 @@ class ClusterCreateCommandServiceContractTest {
             new ClusterCreatePlanner(() -> "cluster-create"),
             preflightService,
             clusterRepository,
+            credentialRepository,
             resourceRepository,
             taskRepository,
             taskCommandService,
@@ -77,6 +82,17 @@ class ClusterCreateCommandServiceContractTest {
                         "Secret:cluster:ch-prod-credentials",
                         "Secret:cluster:ch-prod-agent-aes",
                         "ConfigMap:cluster:ch-prod-clickhouse-config-template");
+        assertThat(credentialRepository.inserted).singleElement().satisfies(credential -> {
+            assertThat(credential.clusterId()).isEqualTo("cluster-create");
+            assertThat(credential.username()).isEqualTo("admin");
+            assertThat(credential.secretNamespace()).isEqualTo("analytics");
+            assertThat(credential.secretName()).isEqualTo("ch-prod-credentials");
+            assertThat(credential.secretKey()).isEqualTo("password");
+            assertThat(credential.status()).isEqualTo(CredentialStatus.ACTIVE);
+            assertThat(credential.lastViewedAt()).isNull();
+            assertThat(credential.lastCopiedAt()).isNull();
+            assertThat(credential.lastResetAt()).isNull();
+        });
         assertThat(taskCommandService.lastType).isEqualTo(OperationTaskType.CREATE);
         assertThat(taskCommandService.lastTimeout).isEqualTo(Duration.ofMinutes(60));
         assertThat(taskCommandService.lastSteps)
@@ -112,6 +128,7 @@ class ClusterCreateCommandServiceContractTest {
                         assertThat(exception.errorCode()).isEqualTo(ApiErrorCode.KUBERNETES_NAMESPACE_NOT_FOUND));
 
         assertThat(clusterRepository.inserted).isEmpty();
+        assertThat(credentialRepository.inserted).isEmpty();
         assertThat(resourceRepository.inserted).isEmpty();
         assertThat(taskCommandService.lastParams).isNull();
     }
@@ -125,6 +142,7 @@ class ClusterCreateCommandServiceContractTest {
                         assertThat(exception.errorCode()).isEqualTo(ApiErrorCode.CLUSTER_NAME_CONFLICT));
 
         assertThat(resourceRepository.inserted).isEmpty();
+        assertThat(credentialRepository.inserted).isEmpty();
         assertThat(taskCommandService.lastParams).isNull();
     }
 
@@ -138,6 +156,7 @@ class ClusterCreateCommandServiceContractTest {
         assertThat(response).isEqualTo(new ClusterCreateResponse("cluster-existing", "task-existing", "PENDING"));
         assertThat(preflightService.calls).isZero();
         assertThat(clusterRepository.inserted).isEmpty();
+        assertThat(credentialRepository.inserted).isEmpty();
         assertThat(resourceRepository.inserted).isEmpty();
         assertThat(taskCommandService.lastParams).isNull();
     }
@@ -156,6 +175,7 @@ class ClusterCreateCommandServiceContractTest {
 
         assertThat(preflightService.calls).isZero();
         assertThat(clusterRepository.inserted).isEmpty();
+        assertThat(credentialRepository.inserted).isEmpty();
         assertThat(resourceRepository.inserted).isEmpty();
         assertThat(taskCommandService.lastParams).isNull();
     }
@@ -234,6 +254,19 @@ class ClusterCreateCommandServiceContractTest {
         }
 
         private Optional<Cluster> activeByName = Optional.empty();
+    }
+
+    private static final class FakeCredentialRepository extends CredentialRepository {
+        private final List<Credential> inserted = new ArrayList<>();
+
+        private FakeCredentialRepository() {
+            super(null);
+        }
+
+        @Override
+        public void insert(Credential credential) {
+            inserted.add(credential);
+        }
     }
 
     private static final class FakeResourceRepository extends ClusterResourceRepository {

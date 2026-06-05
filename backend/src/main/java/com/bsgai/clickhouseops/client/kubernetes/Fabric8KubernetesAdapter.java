@@ -25,10 +25,12 @@ import io.fabric8.kubernetes.client.KubernetesClient;
 import io.fabric8.kubernetes.client.KubernetesClientBuilder;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -303,6 +305,21 @@ public class Fabric8KubernetesAdapter implements KubernetesAdapter {
             throw sanitizeSecretException(exception, request);
         } catch (Exception exception) {
             throw sanitizeSecretException(KubernetesExceptionMapper.map(exception), request);
+        }
+    }
+
+    @Override
+    public Optional<KubernetesSecretValue> readSecretValue(KubernetesSecretReadRequest request) {
+        try {
+            Secret existing = readSecretTarget(request.namespace(), request.name());
+            if (existing == null || !isOwnedByControlPlane(existing, request.clusterId())) {
+                return Optional.empty();
+            }
+            return secretValue(existing, request.key());
+        } catch (ExternalSystemException exception) {
+            throw exception;
+        } catch (Exception exception) {
+            throw KubernetesExceptionMapper.map(exception);
         }
     }
 
@@ -643,6 +660,21 @@ public class Fabric8KubernetesAdapter implements KubernetesAdapter {
         return values.values().stream()
                 .filter(value -> value != null && !value.isBlank())
                 .anyMatch(message::contains);
+    }
+
+    private Optional<KubernetesSecretValue> secretValue(Secret secret, String key) {
+        if (secret.getStringData() != null && secret.getStringData().containsKey(key)) {
+            return Optional.of(new KubernetesSecretValue(
+                    secret.getStringData().get(key),
+                    metadata(secret).getResourceVersion()));
+        }
+        if (secret.getData() == null || !secret.getData().containsKey(key)) {
+            return Optional.empty();
+        }
+        byte[] decoded = Base64.getDecoder().decode(secret.getData().get(key));
+        return Optional.of(new KubernetesSecretValue(
+                new String(decoded, StandardCharsets.UTF_8),
+                metadata(secret).getResourceVersion()));
     }
 
     private KubernetesClient createClient() {

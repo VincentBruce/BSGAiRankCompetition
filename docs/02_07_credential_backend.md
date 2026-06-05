@@ -1,8 +1,9 @@
 # PHASE 02.07 SPEC - 凭据后端纵切
 
-- Version: `v1.0`
-- Status: `confirmed`
+- Version: `v1.1`
+- Status: `implemented`
 - Changelog:
+  - `v1.1` (2026-06-05, implemented): 落地 credential metadata/audit、view/copy/reset API、Secret read 原语与 SQL-first `CREDENTIAL_RESET` handler；验证 `./mvnw verify` 通过。
   - `v1.0` (2026-06-05, confirmed): 用户确认接受 SQL-first reset 的安全失败策略、OUT_OF_SYNC 人工介入态与本阶段 API 边界，进入实现。
   - `v0.3` (2026-06-05, draft): 补齐 reset 中途失败的 final audit 责任；明确 final audit 由 handler catch / 收口路径写入，不依赖顺序 step 继续执行。
   - `v0.2` (2026-06-05, draft): 按复审意见收紧 reset 状态机、失败审计事务、view/copy 时间字段与 ClickHouse 原语复用；澄清 CONFIG_INJECTION 下 config-template 保存 `secretRead + sha256sum` 表达式，reset 成功路径不重写 ConfigMap。
@@ -653,7 +654,7 @@ Transaction:
 
 ## 15. Current Conclusion
 
-`confirmed`。
+`implemented`。
 
 本阶段交付 credential metadata/audit、view/copy/reset API、Secret read 原语与 `CREDENTIAL_RESET` handler。
 

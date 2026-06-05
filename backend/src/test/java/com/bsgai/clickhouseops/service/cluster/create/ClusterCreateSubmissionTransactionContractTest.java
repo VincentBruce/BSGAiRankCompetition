@@ -54,6 +54,7 @@ class ClusterCreateSubmissionTransactionContractTest extends MySqlContainerSuppo
                 .hasMessageContaining("task insert failed");
 
         assertThat(count("clusters", "id", "cluster-rollback")).isZero();
+        assertThat(count("credentials", "cluster_id", "cluster-rollback")).isZero();
         assertThat(count("cluster_resources", "cluster_id", "cluster-rollback")).isZero();
         assertThat(count("operation_tasks", "cluster_id", "cluster-rollback")).isZero();
     }

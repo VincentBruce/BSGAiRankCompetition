@@ -48,6 +48,10 @@ public interface KubernetesAdapter extends AutoCloseable {
         throw new UnsupportedOperationException("Kubernetes write operations are not supported by this adapter.");
     }
 
+    default Optional<KubernetesSecretValue> readSecretValue(KubernetesSecretReadRequest request) {
+        throw new UnsupportedOperationException("Kubernetes Secret reads are not supported by this adapter.");
+    }
+
     default Optional<KubernetesConfigMapSnapshot> readConfigMap(String namespace, String name) {
         throw new UnsupportedOperationException("Kubernetes ConfigMap reads are not supported by this adapter.");
     }

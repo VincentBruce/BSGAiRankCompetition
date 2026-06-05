@@ -6,10 +6,13 @@ import com.bsgai.clickhouseops.exception.ApiErrorCode;
 import com.bsgai.clickhouseops.exception.BusinessException;
 import com.bsgai.clickhouseops.model.cluster.Cluster;
 import com.bsgai.clickhouseops.model.cluster.ClusterLifecyclePhase;
+import com.bsgai.clickhouseops.model.credential.Credential;
+import com.bsgai.clickhouseops.model.credential.CredentialStatus;
 import com.bsgai.clickhouseops.model.resource.ClusterResource;
 import com.bsgai.clickhouseops.model.task.OperationTask;
 import com.bsgai.clickhouseops.model.task.OperationTaskType;
 import com.bsgai.clickhouseops.repository.cluster.ClusterRepository;
+import com.bsgai.clickhouseops.repository.credential.CredentialRepository;
 import com.bsgai.clickhouseops.repository.resource.ClusterResourceRepository;
 import com.bsgai.clickhouseops.repository.task.OperationTaskRepository;
 import com.bsgai.clickhouseops.service.task.TaskCommandService;
@@ -20,6 +23,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.JsonNode;
@@ -34,11 +38,34 @@ public class ClusterCreateCommandService {
     private final ClusterCreatePlanner planner;
     private final ClusterCreatePreflightService preflightService;
     private final ClusterRepository clusterRepository;
+    private final CredentialRepository credentialRepository;
     private final ClusterResourceRepository resourceRepository;
     private final OperationTaskRepository taskRepository;
     private final TaskCommandService taskCommandService;
     private final ClusterCreateProperties properties;
     private final Clock clock;
+
+    @Autowired
+    public ClusterCreateCommandService(
+            ClusterCreatePlanner planner,
+            ClusterCreatePreflightService preflightService,
+            ClusterRepository clusterRepository,
+            CredentialRepository credentialRepository,
+            ClusterResourceRepository resourceRepository,
+            OperationTaskRepository taskRepository,
+            TaskCommandService taskCommandService,
+            ClusterCreateProperties properties,
+            Clock clock) {
+        this.planner = planner;
+        this.preflightService = preflightService;
+        this.clusterRepository = clusterRepository;
+        this.credentialRepository = credentialRepository;
+        this.resourceRepository = resourceRepository;
+        this.taskRepository = taskRepository;
+        this.taskCommandService = taskCommandService;
+        this.properties = properties;
+        this.clock = clock;
+    }
 
     public ClusterCreateCommandService(
             ClusterCreatePlanner planner,
@@ -49,14 +76,16 @@ public class ClusterCreateCommandService {
             TaskCommandService taskCommandService,
             ClusterCreateProperties properties,
             Clock clock) {
-        this.planner = planner;
-        this.preflightService = preflightService;
-        this.clusterRepository = clusterRepository;
-        this.resourceRepository = resourceRepository;
-        this.taskRepository = taskRepository;
-        this.taskCommandService = taskCommandService;
-        this.properties = properties;
-        this.clock = clock;
+        this(
+                planner,
+                preflightService,
+                clusterRepository,
+                null,
+                resourceRepository,
+                taskRepository,
+                taskCommandService,
+                properties,
+                clock);
     }
 
     @Transactional
@@ -74,6 +103,9 @@ public class ClusterCreateCommandService {
         try {
             LocalDateTime now = LocalDateTime.now(clock);
             clusterRepository.insert(cluster(plan, command, now));
+            if (credentialRepository != null) {
+                credentialRepository.insert(credential(plan, now));
+            }
             for (ClusterCreateResourceRef ref : plan.plannedResourceRefs()) {
                 resourceRepository.insert(resource(plan.clusterId(), ref, now));
             }
@@ -168,6 +200,22 @@ public class ClusterCreateCommandService {
                 ref.name(),
                 ref.namespace(),
                 ref.component(),
+                now);
+    }
+
+    private Credential credential(ClusterCreatePlan plan, LocalDateTime now) {
+        return new Credential(
+                UUID.randomUUID().toString(),
+                plan.clusterId(),
+                "admin",
+                plan.credentialSecretRef().namespace(),
+                plan.credentialSecretRef().name(),
+                plan.credentialSecretRef().dataKey(),
+                CredentialStatus.ACTIVE,
+                null,
+                null,
+                null,
+                now,
                 now);
     }
 
