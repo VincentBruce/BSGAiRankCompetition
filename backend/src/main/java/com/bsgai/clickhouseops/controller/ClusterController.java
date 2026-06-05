@@ -7,13 +7,17 @@ import com.bsgai.clickhouseops.dto.cluster.ClusterListResponse;
 import com.bsgai.clickhouseops.dto.cluster.ClusterResourcesResponse;
 import com.bsgai.clickhouseops.dto.cluster.create.ClusterCreateResponse;
 import com.bsgai.clickhouseops.dto.cluster.create.CreateClusterRequest;
+import com.bsgai.clickhouseops.dto.cluster.delete.ClusterDeleteResponse;
 import com.bsgai.clickhouseops.model.cluster.ClusterLifecyclePhase;
 import com.bsgai.clickhouseops.service.cluster.ClusterReadService;
 import com.bsgai.clickhouseops.service.cluster.create.ClusterCreateCommandService;
+import com.bsgai.clickhouseops.service.cluster.delete.ClusterDeleteCommandService;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Pattern;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -32,17 +36,25 @@ public class ClusterController {
 
     private final ClusterReadService clusterReadService;
     private final ClusterCreateCommandService clusterCreateCommandService;
+    private final ClusterDeleteCommandService clusterDeleteCommandService;
 
     public ClusterController(
             ClusterReadService clusterReadService,
-            ClusterCreateCommandService clusterCreateCommandService) {
+            ClusterCreateCommandService clusterCreateCommandService,
+            ClusterDeleteCommandService clusterDeleteCommandService) {
         this.clusterReadService = clusterReadService;
         this.clusterCreateCommandService = clusterCreateCommandService;
+        this.clusterDeleteCommandService = clusterDeleteCommandService;
     }
 
     @PostMapping
     public ApiResponse<ClusterCreateResponse> createCluster(@Valid @RequestBody CreateClusterRequest request) {
         return ApiResponse.success(clusterCreateCommandService.create(request));
+    }
+
+    @DeleteMapping("/{clusterId}")
+    public ApiResponse<ClusterDeleteResponse> deleteCluster(@PathVariable @NotBlank String clusterId) {
+        return ApiResponse.success(clusterDeleteCommandService.delete(clusterId));
     }
 
     @GetMapping

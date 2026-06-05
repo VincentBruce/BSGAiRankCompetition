@@ -131,15 +131,21 @@ class KubernetesWriteAdapterContractTest {
                 genericKey(API_VERSION, "UnitSet", NAMESPACE, "ch-a-clickhouse"),
                 generic("UnitSet", "ch-a-clickhouse", managedLabels("clickhouse"), Map.of()));
         resourceClient.secretByKey.put(secretKey(NAMESPACE, "ch-a-credentials"), secret("ch-a-credentials", managedLabels("cluster")));
+        resourceClient.configMapByKey.put(
+                configMapKey(NAMESPACE, "ch-a-clickhouse-config-template"),
+                configMap(NAMESPACE, "ch-a-clickhouse-config-template", managedLabels("cluster"), Map.of(), Map.of()));
         resourceClient.podByKey.put(podKey(NAMESPACE, "ch-a-clickhouse-0"), pod("ch-a-clickhouse-0", managedLabels("clickhouse")));
         resourceClient.genericDeleteFailure = new KubernetesClientException("not found", 404, null);
         resourceClient.secretDeleteFailure = new KubernetesClientException("not found", 404, null);
+        resourceClient.configMapDeleteFailure = new KubernetesClientException("not found", 404, null);
         resourceClient.podDeleteFailure = new KubernetesClientException("not found", 404, null);
 
         assertThat(adapter.deleteUnitSet(new KubernetesUnitSetDeleteRequest(API_VERSION, NAMESPACE, "ch-a-clickhouse", CLUSTER_ID))
                         .status())
                 .isEqualTo(KubernetesOperationStatus.NOT_FOUND);
         assertThat(adapter.deleteSecret(new KubernetesSecretDeleteRequest(NAMESPACE, "ch-a-credentials", CLUSTER_ID)).status())
+                .isEqualTo(KubernetesOperationStatus.NOT_FOUND);
+        assertThat(adapter.deleteConfigMap(new KubernetesConfigMapDeleteRequest(NAMESPACE, "ch-a-clickhouse-config-template", CLUSTER_ID)).status())
                 .isEqualTo(KubernetesOperationStatus.NOT_FOUND);
         assertThat(adapter.deletePod(new KubernetesPodDeleteRequest(NAMESPACE, "ch-a-clickhouse-0", CLUSTER_ID)).status())
                 .isEqualTo(KubernetesOperationStatus.NOT_FOUND);
@@ -283,6 +289,69 @@ class KubernetesWriteAdapterContractTest {
     }
 
     @Test
+    void deleteConfigMapChecksOwnershipAndTreatsMissingTargetsAsIdempotentNotFound() {
+        KubernetesConfigMapDeleteRequest request =
+                new KubernetesConfigMapDeleteRequest(NAMESPACE, "ch-a-clickhouse-config-template", CLUSTER_ID);
+
+        assertThat(adapter.deleteConfigMap(request).status()).isEqualTo(KubernetesOperationStatus.NOT_FOUND);
+        assertThat(resourceClient.configMapDeleteCount).isZero();
+
+        resourceClient.configMapByKey.put(
+                configMapKey(NAMESPACE, "ch-a-clickhouse-config-template"),
+                configMap(
+                        NAMESPACE,
+                        "ch-a-clickhouse-config-template",
+                        Map.of(KubernetesLabels.MANAGED_BY, "someone-else"),
+                        Map.of("users.xml", "foreign-rendered-password-hash"),
+                        Map.of()));
+        assertThat(adapter.deleteConfigMap(request).status()).isEqualTo(KubernetesOperationStatus.OWNERSHIP_MISMATCH);
+        assertThat(resourceClient.configMapByKey).containsKey(configMapKey(NAMESPACE, "ch-a-clickhouse-config-template"));
+        assertThat(resourceClient.configMapDeleteCount).isZero();
+
+        resourceClient.configMapByKey.put(
+                configMapKey(NAMESPACE, "ch-a-clickhouse-config-template"),
+                configMap(
+                        NAMESPACE,
+                        "ch-a-clickhouse-config-template",
+                        managedLabels("cluster"),
+                        Map.of("users.xml", "rendered-password-hash"),
+                        Map.of()));
+        KubernetesOperationResult result = adapter.deleteConfigMap(request);
+
+        assertThat(result.status()).isEqualTo(KubernetesOperationStatus.DELETED);
+        assertThat(result.toString()).doesNotContain("rendered-password-hash");
+        assertThat(request.toString()).doesNotContain("rendered-password-hash");
+        assertThat(resourceClient.configMapByKey).doesNotContainKey(configMapKey(NAMESPACE, "ch-a-clickhouse-config-template"));
+        assertThat(resourceClient.configMapDeleteCount).isEqualTo(1);
+    }
+
+    @Test
+    void deleteConfigMapMapsExternalFailuresWithoutKeepingRawCauseOrConfigData() {
+        KubernetesConfigMapDeleteRequest request =
+                new KubernetesConfigMapDeleteRequest(NAMESPACE, "ch-a-clickhouse-config-template", CLUSTER_ID);
+        resourceClient.configMapByKey.put(
+                configMapKey(NAMESPACE, "ch-a-clickhouse-config-template"),
+                configMap(
+                        NAMESPACE,
+                        "ch-a-clickhouse-config-template",
+                        managedLabels("cluster"),
+                        Map.of("users.xml", "rendered-password-hash"),
+                        Map.of()));
+        resourceClient.configMapDeleteFailure =
+                new KubernetesClientException("forbidden rendered-password-hash password token", 403, null);
+
+        assertThatThrownBy(() -> adapter.deleteConfigMap(request))
+                .isInstanceOfSatisfying(ExternalSystemException.class, exception -> {
+                    assertThat(exception.getType()).isEqualTo(ExternalErrorType.FORBIDDEN);
+                    assertThat(exception.getCause()).isNull();
+                    assertThat(exception.getMessage())
+                            .doesNotContain("rendered-password-hash")
+                            .doesNotContain("password")
+                            .doesNotContain("token");
+                });
+    }
+
+    @Test
     void deleteSecretChecksOwnershipAndTreatsMissingTargetsAsIdempotentNotFound() {
         KubernetesSecretDeleteRequest request = new KubernetesSecretDeleteRequest(NAMESPACE, "ch-a-credentials", CLUSTER_ID);
 
@@ -334,7 +403,7 @@ class KubernetesWriteAdapterContractTest {
 
     @Test
     void boundaryDoesNotIntroduceUnsafeWriteEndpointsMigrationsOrDependencyChanges() throws IOException {
-        assertThat(sourceMatches("src/main/java/com/bsgai/clickhouseops/controller", "@(Put|Patch|Delete)Mapping"))
+        assertThat(sourceMatches("src/main/java/com/bsgai/clickhouseops/controller", "@(Put|Patch)Mapping"))
                 .isEmpty();
         try (var migrations = Files.list(Path.of("src/main/resources/db/migration"))) {
             assertThat(migrations.filter(path -> path.getFileName().toString().endsWith(".sql")).map(Path::toString).toList())
@@ -473,6 +542,7 @@ class KubernetesWriteAdapterContractTest {
         private RuntimeException genericGetFailure;
         private RuntimeException configMapGetFailure;
         private RuntimeException configMapApplyFailure;
+        private RuntimeException configMapDeleteFailure;
         private RuntimeException secretApplyFailure;
         private RuntimeException genericDeleteFailure;
         private RuntimeException secretDeleteFailure;
@@ -481,6 +551,7 @@ class KubernetesWriteAdapterContractTest {
         private int genericDeleteCount;
         private int secretApplyCount;
         private int configMapApplyCount;
+        private int configMapDeleteCount;
         private int secretDeleteCount;
         private int podDeleteCount;
 
@@ -552,6 +623,15 @@ class KubernetesWriteAdapterContractTest {
             configMapApplyCount++;
             configMapByKey.put(configMapKey(configMap.getMetadata().getNamespace(), configMap.getMetadata().getName()), configMap);
             return configMap;
+        }
+
+        @Override
+        public void deleteConfigMap(String namespace, String name) {
+            if (configMapDeleteFailure != null) {
+                throw configMapDeleteFailure;
+            }
+            configMapDeleteCount++;
+            configMapByKey.remove(configMapKey(namespace, name));
         }
 
         @Override

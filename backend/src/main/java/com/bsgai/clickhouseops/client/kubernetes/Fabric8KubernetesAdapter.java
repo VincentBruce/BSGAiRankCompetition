@@ -43,7 +43,9 @@ public class Fabric8KubernetesAdapter implements KubernetesAdapter {
 
     private static final String UNITSET_KIND = "UnitSet";
     private static final String UNIT_KIND = "Unit";
+    private static final String POD_TEMPLATE_KIND = "PodTemplate";
     private static final String DEFAULT_CUSTOM_RESOURCE_API_VERSION = "upm.syntropycloud.io/v1alpha2";
+    private static final String DEFAULT_CORE_API_VERSION = "v1";
     private static final int EVENT_MESSAGE_LIMIT = 500;
 
     private final KubernetesExternalProperties properties;
@@ -167,6 +169,10 @@ public class Fabric8KubernetesAdapter implements KubernetesAdapter {
                     .map(service -> toServiceSnapshot(service, unitSetComponents))
                     .filter(Objects::nonNull)
                     .toList();
+            List<KubernetesPodTemplateSnapshot> podTemplates = discoverPodTemplates(cluster, unitSetComponents).stream()
+                    .map(template -> toPodTemplateSnapshot(template, unitSetComponents))
+                    .filter(Objects::nonNull)
+                    .toList();
             PvcDiscoveryResult pvcResult = discoverPvcs(cluster, units, unitComponents);
 
             return new KubernetesClusterResourcesSnapshot(
@@ -175,6 +181,7 @@ public class Fabric8KubernetesAdapter implements KubernetesAdapter {
                     pods,
                     services,
                     pvcResult.pvcs(),
+                    podTemplates,
                     pvcResult.unattributedCount());
         } catch (ExternalSystemException exception) {
             throw exception;
@@ -334,6 +341,27 @@ public class Fabric8KubernetesAdapter implements KubernetesAdapter {
     }
 
     @Override
+    public KubernetesOperationResult deleteConfigMap(KubernetesConfigMapDeleteRequest request) {
+        try {
+            ConfigMap existing = readConfigMapTarget(request.namespace(), request.name());
+            if (existing == null) {
+                return operationResult(KubernetesOperationStatus.NOT_FOUND, "ConfigMap", request.namespace(), request.name());
+            }
+            if (!isOwnedByControlPlane(existing, request.clusterId())) {
+                return operationResult(KubernetesOperationStatus.OWNERSHIP_MISMATCH, "ConfigMap", request.namespace(), request.name());
+            }
+            KubernetesOperationStatus status = deleteConfigMapTarget(request.namespace(), request.name())
+                    ? KubernetesOperationStatus.DELETED
+                    : KubernetesOperationStatus.NOT_FOUND;
+            return operationResult(status, "ConfigMap", request.namespace(), request.name());
+        } catch (ExternalSystemException exception) {
+            throw exception;
+        } catch (Exception exception) {
+            throw KubernetesExceptionMapper.map(exception);
+        }
+    }
+
+    @Override
     public KubernetesOperationResult deleteSecret(KubernetesSecretDeleteRequest request) {
         try {
             Secret existing = readSecretTarget(request.namespace(), request.name());
@@ -455,6 +483,18 @@ public class Fabric8KubernetesAdapter implements KubernetesAdapter {
     private boolean deleteSecretTarget(String namespace, String name) {
         try {
             resourceClient().deleteSecret(namespace, name);
+            return true;
+        } catch (Exception exception) {
+            if (isNotFound(exception)) {
+                return false;
+            }
+            throw exception;
+        }
+    }
+
+    private boolean deleteConfigMapTarget(String namespace, String name) {
+        try {
+            resourceClient().deleteConfigMap(namespace, name);
             return true;
         } catch (Exception exception) {
             if (isNotFound(exception)) {
@@ -718,6 +758,21 @@ public class Fabric8KubernetesAdapter implements KubernetesAdapter {
         return new ArrayList<>(result.values());
     }
 
+    private List<GenericKubernetesResource> discoverPodTemplates(
+            KubernetesClusterRef cluster,
+            Map<String, String> unitSetComponents) {
+        List<GenericKubernetesResource> labeled = resourceClient().listGeneric(
+                DEFAULT_CORE_API_VERSION,
+                POD_TEMPLATE_KIND,
+                cluster.namespace(),
+                clusterSelector(cluster));
+        Map<String, GenericKubernetesResource> result = byName(labeled);
+        resourceClient().listGeneric(DEFAULT_CORE_API_VERSION, POD_TEMPLATE_KIND, cluster.namespace(), Map.of()).stream()
+                .filter(template -> ownerName(template, UNITSET_KIND).filter(unitSetComponents::containsKey).isPresent())
+                .forEach(template -> result.putIfAbsent(metadata(template).getName(), template));
+        return new ArrayList<>(result.values());
+    }
+
     private PvcDiscoveryResult discoverPvcs(
             KubernetesClusterRef cluster,
             List<KubernetesUnitSnapshot> units,
@@ -756,6 +811,7 @@ public class Fabric8KubernetesAdapter implements KubernetesAdapter {
         resources.pods().forEach(pod -> objects.add(new ResourceObjectKey("Pod", pod.name())));
         resources.services().forEach(service -> objects.add(new ResourceObjectKey("Service", service.name())));
         resources.pvcs().forEach(pvc -> objects.add(new ResourceObjectKey("PersistentVolumeClaim", pvc.name())));
+        resources.podTemplates().forEach(template -> objects.add(new ResourceObjectKey(POD_TEMPLATE_KIND, template.name())));
         return objects;
     }
 
@@ -834,6 +890,22 @@ public class Fabric8KubernetesAdapter implements KubernetesAdapter {
                 service.getSpec().getType(),
                 ports,
                 service.getSpec().getClusterIP());
+    }
+
+    private KubernetesPodTemplateSnapshot toPodTemplateSnapshot(
+            GenericKubernetesResource template,
+            Map<String, String> unitSetComponents) {
+        String component = normalizeComponent(label(template, KubernetesLabels.COMPONENT));
+        if (component == null) {
+            component = ownerName(template, UNITSET_KIND).map(unitSetComponents::get).orElse(null);
+        }
+        if (component == null) {
+            return null;
+        }
+        return new KubernetesPodTemplateSnapshot(
+                component,
+                metadata(template).getName(),
+                metadata(template).getNamespace());
     }
 
     private KubernetesServicePortSnapshot toServicePortSnapshot(ServicePort port) {

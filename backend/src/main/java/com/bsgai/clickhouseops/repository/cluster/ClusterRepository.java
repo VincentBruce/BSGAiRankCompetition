@@ -186,6 +186,16 @@ public class ClusterRepository {
 
     @Transactional
     public boolean softDelete(String id, LocalDateTime deletedAt) {
+        return softDelete(id, null, deletedAt);
+    }
+
+    @Transactional
+    public boolean softDelete(String id, ClusterLifecyclePhase expectedPhase, LocalDateTime deletedAt) {
+        MapSqlParameterSource parameters = new MapSqlParameterSource()
+                .addValue("id", id)
+                .addValue("lifecyclePhase", ClusterLifecyclePhase.DELETED.name())
+                .addValue("expectedPhase", expectedPhase == null ? null : expectedPhase.name())
+                .addValue("deletedAt", deletedAt);
         int updatedRows = jdbcTemplate.update(
                 """
                 update clusters
@@ -194,8 +204,9 @@ public class ClusterRepository {
                     updated_at = :deletedAt
                 where id = :id
                   and deleted_at is null
+                  and (:expectedPhase is null or lifecycle_phase = :expectedPhase)
                 """,
-                Map.of("id", id, "lifecyclePhase", ClusterLifecyclePhase.DELETED.name(), "deletedAt", deletedAt));
+                parameters);
         return updatedRows == 1;
     }
 

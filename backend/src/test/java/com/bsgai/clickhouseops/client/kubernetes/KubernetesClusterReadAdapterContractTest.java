@@ -124,6 +124,35 @@ class KubernetesClusterReadAdapterContractTest {
     }
 
     @Test
+    void resourcesIncludePodTemplatesForDeleteResidualDiscovery() {
+        KubernetesResourceRef clickhouseRef = unitSetRef("ch-a-clickhouse", "clickhouse");
+        resourceClient.genericByKey.put(key(clickhouseRef), generic(
+                "UnitSet",
+                "ch-a-clickhouse",
+                labels("clickhouse"),
+                Map.of("units", 2),
+                Map.of("readyUnits", 2),
+                List.of()));
+        resourceClient.genericLists.put(
+                "PodTemplate|" + CLUSTER.namespace(),
+                List.of(generic(
+                        "PodTemplate",
+                        "ch-a-clickhouse-podtemplate",
+                        Map.of(),
+                        Map.of(),
+                        Map.of(),
+                        ownerRefs("UnitSet", "ch-a-clickhouse"))));
+
+        KubernetesClusterResourcesSnapshot snapshot = adapter.readResources(CLUSTER, List.of(clickhouseRef));
+
+        assertThat(snapshot.podTemplates()).singleElement().satisfies(podTemplate -> {
+            assertThat(podTemplate.component()).isEqualTo("CLICKHOUSE");
+            assertThat(podTemplate.name()).isEqualTo("ch-a-clickhouse-podtemplate");
+            assertThat(podTemplate.namespace()).isEqualTo(CLUSTER.namespace());
+        });
+    }
+
+    @Test
     void unreadableGenericStatusDoesNotTreatMissingReadyCountAsZero() {
         KubernetesResourceRef clickhouseRef = unitSetRef("ch-a-clickhouse", "clickhouse");
         resourceClient.genericByKey.put(key(clickhouseRef), generic(

@@ -14,6 +14,7 @@ public enum ApiErrorCode {
     ACTIVE_TASK_CONFLICT(HttpStatus.CONFLICT, "-409101", "集群已有任务执行中"),
     CLUSTER_NAME_CONFLICT(HttpStatus.CONFLICT, "-409102", "集群名称冲突"),
     CLUSTER_RESIDUAL_RESOURCE_EXISTS(HttpStatus.CONFLICT, "-409103", "存在同名残留 Kubernetes 资源"),
+    CLUSTER_DELETE_STATE_CONFLICT(HttpStatus.CONFLICT, "-409104", "当前集群状态不允许删除"),
     KUBERNETES_RESOURCE_READ_FAILED(HttpStatus.BAD_GATEWAY, "-502101", "Kubernetes 资源读取失败"),
     INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "-620", "Java 内部系统异常");
 

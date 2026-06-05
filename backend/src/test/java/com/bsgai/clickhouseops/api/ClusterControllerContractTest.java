@@ -31,12 +31,14 @@ import com.bsgai.clickhouseops.dto.cluster.ServicePortResponse;
 import com.bsgai.clickhouseops.dto.cluster.ServiceResourceResponse;
 import com.bsgai.clickhouseops.dto.cluster.create.ClusterCreateResponse;
 import com.bsgai.clickhouseops.dto.cluster.create.CreateClusterRequest;
+import com.bsgai.clickhouseops.dto.cluster.delete.ClusterDeleteResponse;
 import com.bsgai.clickhouseops.exception.ApiErrorCode;
 import com.bsgai.clickhouseops.exception.BusinessException;
 import com.bsgai.clickhouseops.exception.GlobalExceptionHandler;
 import com.bsgai.clickhouseops.model.cluster.ClusterLifecyclePhase;
 import com.bsgai.clickhouseops.service.cluster.ClusterReadService;
 import com.bsgai.clickhouseops.service.cluster.create.ClusterCreateCommandService;
+import com.bsgai.clickhouseops.service.cluster.delete.ClusterDeleteCommandService;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
@@ -63,6 +65,9 @@ class ClusterControllerContractTest {
 
     @Autowired
     private FakeClusterCreateCommandService clusterCreateCommandService;
+
+    @Autowired
+    private FakeClusterDeleteCommandService clusterDeleteCommandService;
 
     @Test
     void listClustersReturnsWrappedContractAndNoDisplayTextFields() throws Exception {
@@ -208,10 +213,54 @@ class ClusterControllerContractTest {
     }
 
     @Test
-    void onlyCreateAndReadBusinessEndpointsExistInThisPhase() throws Exception {
+    void deleteClusterReturnsWrappedPendingTaskAndNoSensitiveFields() throws Exception {
+        MvcResult result = mockMvc.perform(delete("/api/clusters/cluster-a"))
+                .andExpect(status().isOk())
+                .andReturn();
+
+        Map<String, Object> body = responseBody(result);
+        assertEnvelope(body);
+        assertTidHeaderMatchesBody(result, body);
+        assertThat(body.get("returnCode")).isEqualTo("0");
+        @SuppressWarnings("unchecked")
+        Map<String, Object> payload = (Map<String, Object>) body.get("returnMessage");
+        assertThat(payload)
+                .containsEntry("clusterId", "cluster-a")
+                .containsEntry("taskId", "task-delete")
+                .containsEntry("taskStatus", "PENDING");
+        assertThat(clusterDeleteCommandService.lastClusterId).isEqualTo("cluster-a");
+        assertThat(result.getResponse().getContentAsString())
+                .doesNotContain("password")
+                .doesNotContain("Secret data")
+                .doesNotContain("manifest")
+                .doesNotContain("params")
+                .doesNotContain("stack")
+                .doesNotContain("token")
+                .doesNotContain("kubeconfig");
+    }
+
+    @Test
+    void deleteClusterBusinessErrorsUseConfirmedCodes() throws Exception {
+        MvcResult missing = mockMvc.perform(delete("/api/clusters/missing"))
+                .andExpect(status().isNotFound())
+                .andReturn();
+        assertError(responseBody(missing), "-404101", "集群不存在");
+
+        MvcResult stateConflict = mockMvc.perform(delete("/api/clusters/state-conflict"))
+                .andExpect(status().isConflict())
+                .andReturn();
+        assertError(responseBody(stateConflict), "-409104", "当前集群状态不允许删除");
+
+        MvcResult activeTaskConflict = mockMvc.perform(delete("/api/clusters/active-task"))
+                .andExpect(status().isConflict())
+                .andReturn();
+        assertError(responseBody(activeTaskConflict), "-409101", "集群已有任务执行中");
+    }
+
+    @Test
+    void onlyCreateDeleteAndReadBusinessEndpointsExistInThisPhase() throws Exception {
         mockMvc.perform(put("/api/clusters/cluster-a")).andExpect(status().isMethodNotAllowed());
         mockMvc.perform(patch("/api/clusters/cluster-a")).andExpect(status().isMethodNotAllowed());
-        mockMvc.perform(delete("/api/clusters/cluster-a")).andExpect(status().isMethodNotAllowed());
     }
 
     private void assertSuccessfulPayload(
@@ -269,6 +318,11 @@ class ClusterControllerContractTest {
         @Bean
         FakeClusterCreateCommandService clusterCreateCommandService() {
             return new FakeClusterCreateCommandService();
+        }
+
+        @Bean
+        FakeClusterDeleteCommandService clusterDeleteCommandService() {
+            return new FakeClusterDeleteCommandService();
         }
     }
 
@@ -394,6 +448,29 @@ class ClusterControllerContractTest {
                                         "name", "residual-clickhouse"))));
             }
             return new ClusterCreateResponse("cluster-created", "task-created", "PENDING");
+        }
+    }
+
+    static final class FakeClusterDeleteCommandService extends ClusterDeleteCommandService {
+        private String lastClusterId;
+
+        FakeClusterDeleteCommandService() {
+            super(null, null, null, null, null, null);
+        }
+
+        @Override
+        public ClusterDeleteResponse delete(String clusterId) {
+            lastClusterId = clusterId;
+            if ("missing".equals(clusterId)) {
+                throw new BusinessException(ApiErrorCode.CLUSTER_NOT_FOUND);
+            }
+            if ("state-conflict".equals(clusterId)) {
+                throw new BusinessException(ApiErrorCode.CLUSTER_DELETE_STATE_CONFLICT);
+            }
+            if ("active-task".equals(clusterId)) {
+                throw new BusinessException(ApiErrorCode.ACTIVE_TASK_CONFLICT);
+            }
+            return new ClusterDeleteResponse(clusterId, "task-delete", "PENDING");
         }
     }
 }

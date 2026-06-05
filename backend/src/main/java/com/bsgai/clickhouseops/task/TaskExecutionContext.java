@@ -45,8 +45,18 @@ public class TaskExecutionContext {
     }
 
     public void failStep(String stepCode, String failureReason) {
+        failStep(stepCode, failureReason, true);
+    }
+
+    public void failStepAfterDeadline(String stepCode, String failureReason) {
+        failStep(stepCode, failureReason, false);
+    }
+
+    private void failStep(String stepCode, String failureReason, boolean checkDeadline) {
         OperationTaskStep step = step(stepCode);
-        checkDeadline();
+        if (checkDeadline) {
+            checkDeadline();
+        }
         stateMachine.validateStepTransition(step.status(), OperationTaskStepStatus.FAILED);
         stepRepository.transitionStatus(
                 step.id(),

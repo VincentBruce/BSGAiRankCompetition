@@ -1,13 +1,16 @@
 package com.bsgai.clickhouseops.service.cluster.create;
 
-final class ClusterCreateNamePlanner {
+public final class ClusterCreateNamePlanner {
 
-    ClusterCreateNamePlan plan(String clusterId, ClusterCreateCommand command) {
-        String clusterName = command.name();
+    public ClusterCreateNamePlan plan(String clusterId, ClusterCreateCommand command) {
+        return plan(clusterId, command.name(), command.namespace());
+    }
+
+    public ClusterCreateNamePlan plan(String clusterId, String clusterName, String namespace) {
         return new ClusterCreateNamePlan(
                 clusterId,
                 clusterName,
-                command.namespace(),
+                namespace,
                 clusterName + "-keeper",
                 clusterName + "-clickhouse",
                 clusterName + "-credentials",

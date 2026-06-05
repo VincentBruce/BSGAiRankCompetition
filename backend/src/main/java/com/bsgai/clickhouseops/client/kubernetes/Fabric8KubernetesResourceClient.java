@@ -124,6 +124,11 @@ final class Fabric8KubernetesResourceClient implements KubernetesResourceClient 
     }
 
     @Override
+    public void deleteConfigMap(String namespace, String name) {
+        client.configMaps().inNamespace(namespace).withName(name).delete();
+    }
+
+    @Override
     public void deleteSecret(String namespace, String name) {
         client.secrets().inNamespace(namespace).withName(name).delete();
     }

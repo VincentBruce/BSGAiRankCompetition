@@ -8,9 +8,10 @@ public record KubernetesClusterResourcesSnapshot(
         List<KubernetesPodSnapshot> pods,
         List<KubernetesServiceSnapshot> services,
         List<KubernetesPvcSnapshot> pvcs,
+        List<KubernetesPodTemplateSnapshot> podTemplates,
         int unattributedPvcCount) {
 
     public static KubernetesClusterResourcesSnapshot empty() {
-        return new KubernetesClusterResourcesSnapshot(List.of(), List.of(), List.of(), List.of(), List.of(), 0);
+        return new KubernetesClusterResourcesSnapshot(List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), 0);
     }
 }

@@ -1,7 +1,7 @@
 # PHASE 02.06 SPEC - 集群删除后端纵切
 
-- Version: `v1.0`
-- Status: `confirmed`
+- Version: `v1.1`
+- Status: `implemented`
 - Depends on:
   - `docs/01_02_backend_contract_foundation.md`
   - `docs/01_03_persistence_foundation.md`
@@ -17,6 +17,7 @@
   - `docs/reference/unit-operator/pkg/controller/unit/unit_pvc.go`
   - `docs/reference/unit-operator/pkg/controller/unit/unit_delete.go`
 - Changelog:
+  - `v1.1` (2026-06-05, implemented): 完成 DELETE API、DELETE task 提交与 handler、ConfigMap delete、实时残留等待、DELETE lifecycle 收口与契约测试，标记本 phase 已实现。
   - `v1.0` (2026-06-05, confirmed): 用户确认删除后端纵切范围、状态分支、PVC finalizer 前置核对、ConfigMap delete 扩展与验收门禁，进入实现。
   - `v0.2` (2026-06-05, draft): 补齐 PVC finalizer 依据、删除状态分支、DELETE lifecycle reconciler scope、API 错误表与 step 命名边界。
   - `v0.1` (2026-06-05, draft): 初版草案；定义删除集群 REST 入口、DELETE task 提交、反向资源清理、残留等待、失败收口与测试契约。
@@ -529,7 +530,7 @@ Acceptance:
 
 ## 11. Current Conclusion
 
-当前为 `confirmed`。
+当前为 `implemented`。
 
 复杂度：适中偏上，但适合单 phase。
 

@@ -180,6 +180,7 @@ class ClusterReadServiceContractTest {
                         List.of(new KubernetesServicePortSnapshot("http", 8123, "TCP")),
                         "10.0.0.1")),
                 List.of(),
+                List.of(),
                 2);
 
         ClusterResourcesResponse response = service.getResources(cluster.id());

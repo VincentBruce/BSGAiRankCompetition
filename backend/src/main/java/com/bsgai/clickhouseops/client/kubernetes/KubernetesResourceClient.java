@@ -40,6 +40,10 @@ interface KubernetesResourceClient {
         throw new UnsupportedOperationException("ConfigMap writes are not supported by this resource client");
     }
 
+    default void deleteConfigMap(String namespace, String name) {
+        throw new UnsupportedOperationException("ConfigMap writes are not supported by this resource client");
+    }
+
     void deleteSecret(String namespace, String name);
 
     Pod getPod(String namespace, String name);

@@ -56,6 +56,10 @@ public interface KubernetesAdapter extends AutoCloseable {
         throw new UnsupportedOperationException("Kubernetes ConfigMap writes are not supported by this adapter.");
     }
 
+    default KubernetesOperationResult deleteConfigMap(KubernetesConfigMapDeleteRequest request) {
+        throw new UnsupportedOperationException("Kubernetes ConfigMap writes are not supported by this adapter.");
+    }
+
     default KubernetesOperationResult deleteSecret(KubernetesSecretDeleteRequest request) {
         throw new UnsupportedOperationException("Kubernetes write operations are not supported by this adapter.");
     }
