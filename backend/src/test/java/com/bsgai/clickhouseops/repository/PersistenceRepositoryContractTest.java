@@ -21,6 +21,7 @@ import com.bsgai.clickhouseops.repository.support.RepositoryIntegrityException;
 import com.bsgai.clickhouseops.support.MySqlContainerSupport;
 import com.bsgai.clickhouseops.task.OrphanTaskReconciler;
 import com.bsgai.clickhouseops.task.TaskStateMachine;
+import java.lang.reflect.Method;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDateTime;
@@ -124,7 +125,9 @@ class PersistenceRepositoryContractTest extends MySqlContainerSupport {
         assertThatThrownBy(() -> operationTaskRepository.insert(task("task-b", cluster.id(), OperationTaskStatus.RUNNING, params(3))))
                 .isInstanceOf(DataIntegrityViolationException.class);
 
-        operationTaskRepository.updateStatus(first.id(), OperationTaskStatus.FAILED, "create failed", at(30));
+        assertThat(operationTaskRepository.transitionStatus(
+                first.id(), OperationTaskStatus.PENDING, OperationTaskStatus.FAILED, "create failed", at(30)))
+                .isTrue();
 
         OperationTask second = task("task-c", cluster.id(), OperationTaskStatus.PENDING, params(3));
         operationTaskRepository.insert(second);
@@ -136,6 +139,13 @@ class PersistenceRepositoryContractTest extends MySqlContainerSupport {
         clusterRepository.softDelete(cluster.id(), at(40));
         assertThatThrownBy(() -> operationTaskRepository.insert(task("task-deleted", cluster.id(), OperationTaskStatus.PENDING, params(2))))
                 .isInstanceOf(RepositoryIntegrityException.class);
+    }
+
+    @Test
+    void operationTaskRepositoryDoesNotExposeUnguardedStatusUpdate() {
+        assertThat(OperationTaskRepository.class.getDeclaredMethods())
+                .extracting(Method::getName)
+                .doesNotContain("updateStatus");
     }
 
     @Test

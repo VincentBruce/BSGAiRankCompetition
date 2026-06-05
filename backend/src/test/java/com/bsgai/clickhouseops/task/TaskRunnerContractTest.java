@@ -2,6 +2,7 @@ package com.bsgai.clickhouseops.task;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.bsgai.clickhouseops.config.task.TaskRuntimeStartupGate;
 import com.bsgai.clickhouseops.model.task.OperationTask;
 import com.bsgai.clickhouseops.model.task.OperationTaskStatus;
 import com.bsgai.clickhouseops.model.task.OperationTaskStep;
@@ -91,6 +92,51 @@ class TaskRunnerContractTest {
     }
 
     @Test
+    void timeoutSweepUsesRuntimeTransitionSourceForPendingTask() {
+        OperationTask expired = task("task-pending-timeout-source", OperationTaskStatus.PENDING, NOW.minusSeconds(1));
+        taskRepository.activeTasks.add(expired);
+        stepRepository.stepsByTask.put(expired.id(), List.of(step("step-a", expired.id(), 1, "WAIT")));
+        RecordingStateMachine stateMachine = new RecordingStateMachine();
+
+        TaskRunner runner = runner(stateMachine, new SuccessHandler());
+        runner.pollOnce();
+
+        assertThat(stateMachine.taskTransitionSources).contains(TaskTransitionSource.RUNTIME);
+        assertThat(stateMachine.taskTransitionSources).doesNotContain(TaskTransitionSource.ORPHAN_RECONCILIATION);
+    }
+
+    @Test
+    void failedTaskDoesNotFinalizeStepsWhenGuardedTaskTransitionLosesRace() {
+        OperationTask task = task("task-failed-race", OperationTaskStatus.PENDING, NOW.plusMinutes(5));
+        taskRepository.claimableTask = task;
+        taskRepository.blockedTransitionTarget = OperationTaskStatus.FAILED;
+        stepRepository.stepsByTask.put(task.id(), List.of(step("step-a", task.id(), 1, "WAIT")));
+
+        TaskRunner runner = runner(context -> {
+            context.startStep("WAIT");
+            throw new IllegalStateException("boom");
+        });
+        runner.pollOnce();
+
+        assertThat(stepRepository.finalizeCount).isZero();
+        assertThat(stepRepository.step("step-a").status()).isEqualTo(OperationTaskStepStatus.RUNNING);
+    }
+
+    @Test
+    void timeoutTaskDoesNotFinalizeStepsWhenGuardedTaskTransitionLosesRace() {
+        OperationTask expired = task("task-timeout-race", OperationTaskStatus.PENDING, NOW.minusSeconds(1));
+        taskRepository.activeTasks.add(expired);
+        taskRepository.blockedTransitionTarget = OperationTaskStatus.TIMEOUT;
+        stepRepository.stepsByTask.put(expired.id(), List.of(step("step-a", expired.id(), 1, "WAIT")));
+
+        TaskRunner runner = runner(new SuccessHandler());
+        runner.pollOnce();
+
+        assertThat(stepRepository.finalizeCount).isZero();
+        assertThat(stepRepository.step("step-a").status()).isEqualTo(OperationTaskStepStatus.PENDING);
+    }
+
+    @Test
     void deadlineBoundaryBeforeStepUpdateTurnsRunningTaskTimeoutWithoutInterruptingJavaHandler() {
         MutableClock mutableClock = new MutableClock(Instant.parse("2026-06-01T02:30:00Z"), ZoneId.of("Asia/Shanghai"));
         clock = mutableClock;
@@ -151,12 +197,49 @@ class TaskRunnerContractTest {
         assertThat(stepRepository.step("step-expired").status()).isEqualTo(OperationTaskStepStatus.TIMEOUT);
     }
 
+    @Test
+    void orphanReconcilerDoesNotFinalizeStepsWhenGuardedTaskTransitionLosesRace() {
+        OperationTask pending = task("task-orphan-race", OperationTaskStatus.PENDING, NOW.plusMinutes(5));
+        taskRepository.activeTasks.add(pending);
+        taskRepository.blockedTransitionTarget = OperationTaskStatus.FAILED;
+        stepRepository.stepsByTask.put(pending.id(), List.of(step("step-pending", pending.id(), 1, "WAIT")));
+
+        new OrphanTaskReconciler(taskRepository, stepRepository, new TaskStateMachine(), CLOCK).reconcile();
+
+        assertThat(stepRepository.finalizeCount).isZero();
+        assertThat(stepRepository.step("step-pending").status()).isEqualTo(OperationTaskStepStatus.PENDING);
+    }
+
+    @Test
+    void orphanStartupReconciliationMarksStartupGateAfterSuccessfulReconcile() {
+        OperationTask pending = task("task-orphan-startup", OperationTaskStatus.PENDING, NOW.plusMinutes(5));
+        taskRepository.activeTasks.add(pending);
+        stepRepository.stepsByTask.put(pending.id(), List.of(step("step-pending", pending.id(), 1, "WAIT")));
+        TaskRuntimeStartupGate startupGate = new TaskRuntimeStartupGate();
+
+        new OrphanTaskReconciler(
+                        taskRepository,
+                        stepRepository,
+                        new TaskStateMachine(),
+                        CLOCK,
+                        runtimeProperties(),
+                        startupGate)
+                .reconcileOnStartup();
+
+        assertThat(startupGate.isReconciled()).isTrue();
+        assertThat(taskRepository.task(pending.id()).status()).isEqualTo(OperationTaskStatus.FAILED);
+    }
+
     private TaskRunner runner(TaskHandler... handlers) {
+        return runner(new TaskStateMachine(), handlers);
+    }
+
+    private TaskRunner runner(TaskStateMachine stateMachine, TaskHandler... handlers) {
         return new TaskRunner(
                 taskRepository,
                 stepRepository,
                 new TaskHandlerRegistry(List.of(handlers)),
-                new TaskStateMachine(),
+                stateMachine,
                 properties,
                 clock);
     }
@@ -253,6 +336,7 @@ class TaskRunnerContractTest {
         private OperationTask claimableTask;
         private int timeoutSweepCount;
         private int claimAttempts;
+        private OperationTaskStatus blockedTransitionTarget;
 
         FakeTaskRepository() {
             super(null, new ObjectMapper());
@@ -296,6 +380,9 @@ class TaskRunnerContractTest {
                 OperationTaskStatus targetStatus,
                 String failureReason,
                 LocalDateTime now) {
+            if (targetStatus == blockedTransitionTarget) {
+                return false;
+            }
             OperationTask task = tasks.get(id);
             if (task == null && claimableTask != null && claimableTask.id().equals(id)) {
                 task = claimableTask;
@@ -335,6 +422,7 @@ class TaskRunnerContractTest {
 
     private static final class FakeStepRepository extends OperationTaskStepRepository {
         private final Map<String, List<OperationTaskStep>> stepsByTask = new LinkedHashMap<>();
+        private int finalizeCount;
 
         FakeStepRepository() {
             super(null, new ObjectMapper());
@@ -383,6 +471,7 @@ class TaskRunnerContractTest {
                 OperationTaskStatus terminalStatus,
                 String failureReason,
                 LocalDateTime now) {
+            finalizeCount++;
             int updated = 0;
             for (OperationTaskStep step : new ArrayList<>(findByTaskId(taskId))) {
                 if (step.status() == OperationTaskStepStatus.PENDING) {
@@ -428,6 +517,19 @@ class TaskRunnerContractTest {
                     return;
                 }
             }
+        }
+    }
+
+    private static final class RecordingStateMachine extends TaskStateMachine {
+        private final List<TaskTransitionSource> taskTransitionSources = new ArrayList<>();
+
+        @Override
+        public void validateTaskTransition(
+                OperationTaskStatus from,
+                OperationTaskStatus to,
+                TaskTransitionSource source) {
+            taskTransitionSources.add(source);
+            super.validateTaskTransition(from, to, source);
         }
     }
 

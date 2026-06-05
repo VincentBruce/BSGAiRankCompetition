@@ -12,10 +12,15 @@ public class TaskRuntimeScheduler implements SchedulingConfigurer {
 
     private final TaskRunner taskRunner;
     private final TaskRuntimeProperties properties;
+    private final TaskRuntimeStartupGate startupGate;
 
-    public TaskRuntimeScheduler(TaskRunner taskRunner, TaskRuntimeProperties properties) {
+    public TaskRuntimeScheduler(
+            TaskRunner taskRunner,
+            TaskRuntimeProperties properties,
+            TaskRuntimeStartupGate startupGate) {
         this.taskRunner = taskRunner;
         this.properties = properties;
+        this.startupGate = startupGate;
     }
 
     @Override
@@ -23,8 +28,8 @@ public class TaskRuntimeScheduler implements SchedulingConfigurer {
         taskRegistrar.addTriggerTask(this::pollIfEnabled, this::nextExecution);
     }
 
-    private void pollIfEnabled() {
-        if (properties.isEnabled()) {
+    void pollIfEnabled() {
+        if (properties.isEnabled() && startupGate.isReconciled()) {
             taskRunner.pollOnce();
         }
     }

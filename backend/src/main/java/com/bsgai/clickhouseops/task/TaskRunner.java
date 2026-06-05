@@ -81,22 +81,26 @@ public class TaskRunner {
     private void failTask(OperationTask task, String failureReason, LocalDateTime now) {
         OperationTaskStatus target = OperationTaskStatus.FAILED;
         stateMachine.validateTaskTransition(task.status(), target, TaskTransitionSource.RUNTIME);
-        taskRepository.transitionStatus(task.id(), task.status(), target, failureReason, now);
-        stepRepository.finalizeActiveStepsForTerminalTask(task.id(), target, failureReason, now);
+        if (taskRepository.transitionStatus(task.id(), task.status(), target, failureReason, now)) {
+            stepRepository.finalizeActiveStepsForTerminalTask(task.id(), target, failureReason, now);
+        }
     }
 
     private void timeoutTask(OperationTask task, LocalDateTime now) {
         OperationTaskStatus target = OperationTaskStatus.TIMEOUT;
-        TaskTransitionSource source = task.status() == OperationTaskStatus.PENDING
-                ? TaskTransitionSource.ORPHAN_RECONCILIATION
-                : TaskTransitionSource.RUNTIME;
-        stateMachine.validateTaskTransition(task.status(), target, source);
-        taskRepository.transitionStatus(task.id(), task.status(), target, TaskFailureSanitizer.TIMEOUT_FAILURE_REASON, now);
-        stepRepository.finalizeActiveStepsForTerminalTask(
+        stateMachine.validateTaskTransition(task.status(), target, TaskTransitionSource.RUNTIME);
+        if (taskRepository.transitionStatus(
                 task.id(),
+                task.status(),
                 target,
                 TaskFailureSanitizer.TIMEOUT_FAILURE_REASON,
-                now);
+                now)) {
+            stepRepository.finalizeActiveStepsForTerminalTask(
+                    task.id(),
+                    target,
+                    TaskFailureSanitizer.TIMEOUT_FAILURE_REASON,
+                    now);
+        }
     }
 
     private LocalDateTime now() {

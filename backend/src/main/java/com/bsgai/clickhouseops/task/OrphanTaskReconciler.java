@@ -1,6 +1,7 @@
 package com.bsgai.clickhouseops.task;
 
 import com.bsgai.clickhouseops.config.task.TaskRuntimeProperties;
+import com.bsgai.clickhouseops.config.task.TaskRuntimeStartupGate;
 import com.bsgai.clickhouseops.model.task.OperationTask;
 import com.bsgai.clickhouseops.model.task.OperationTaskStatus;
 import com.bsgai.clickhouseops.repository.task.OperationTaskRepository;
@@ -21,6 +22,7 @@ public class OrphanTaskReconciler {
     private final TaskStateMachine stateMachine;
     private final Clock clock;
     private final TaskRuntimeProperties properties;
+    private final TaskRuntimeStartupGate startupGate;
 
     @Autowired
     public OrphanTaskReconciler(
@@ -28,12 +30,14 @@ public class OrphanTaskReconciler {
             OperationTaskStepRepository stepRepository,
             TaskStateMachine stateMachine,
             Clock clock,
-            TaskRuntimeProperties properties) {
+            TaskRuntimeProperties properties,
+            TaskRuntimeStartupGate startupGate) {
         this.taskRepository = taskRepository;
         this.stepRepository = stepRepository;
         this.stateMachine = stateMachine;
         this.clock = clock;
         this.properties = properties;
+        this.startupGate = startupGate;
     }
 
     public OrphanTaskReconciler(
@@ -41,7 +45,7 @@ public class OrphanTaskReconciler {
             OperationTaskStepRepository stepRepository,
             TaskStateMachine stateMachine,
             Clock clock) {
-        this(taskRepository, stepRepository, stateMachine, clock, null);
+        this(taskRepository, stepRepository, stateMachine, clock, null, new TaskRuntimeStartupGate());
     }
 
     @EventListener(ApplicationReadyEvent.class)
@@ -49,6 +53,7 @@ public class OrphanTaskReconciler {
         if (properties == null || properties.isEnabled()) {
             reconcile();
         }
+        startupGate.markReconciled();
     }
 
     public void reconcile() {
@@ -70,7 +75,8 @@ public class OrphanTaskReconciler {
             String failureReason,
             LocalDateTime now) {
         stateMachine.validateTaskTransition(task.status(), targetStatus, TaskTransitionSource.ORPHAN_RECONCILIATION);
-        taskRepository.transitionStatus(task.id(), task.status(), targetStatus, failureReason, now);
-        stepRepository.finalizeActiveStepsForTerminalTask(task.id(), targetStatus, failureReason, now);
+        if (taskRepository.transitionStatus(task.id(), task.status(), targetStatus, failureReason, now)) {
+            stepRepository.finalizeActiveStepsForTerminalTask(task.id(), targetStatus, failureReason, now);
+        }
     }
 }

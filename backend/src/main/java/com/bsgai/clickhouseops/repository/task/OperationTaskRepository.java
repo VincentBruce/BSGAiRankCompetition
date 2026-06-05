@@ -210,26 +210,6 @@ public class OperationTaskRepository {
     }
 
     @Transactional
-    public boolean updateStatus(
-            String id, OperationTaskStatus status, String failureReason, LocalDateTime finishedAt) {
-        RepositorySensitiveDataGuard.rejectFailureReason("failure_reason", failureReason);
-        int updatedRows = jdbcTemplate.update(
-                """
-                update operation_tasks
-                set status = :status,
-                    failure_reason = :failureReason,
-                    finished_at = :finishedAt
-                where id = :id
-                """,
-                new MapSqlParameterSource()
-                        .addValue("id", id)
-                        .addValue("status", status.name())
-                        .addValue("failureReason", failureReason)
-                        .addValue("finishedAt", finishedAt));
-        return updatedRows == 1;
-    }
-
-    @Transactional
     public boolean transitionStatus(
             String id,
             OperationTaskStatus expectedStatus,
