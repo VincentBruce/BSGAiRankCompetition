@@ -20,6 +20,7 @@ import io.fabric8.kubernetes.api.model.Pod;
 import io.fabric8.kubernetes.api.model.PodSpec;
 import io.fabric8.kubernetes.api.model.PodStatus;
 import io.fabric8.kubernetes.api.model.Quantity;
+import io.fabric8.kubernetes.api.model.Secret;
 import io.fabric8.kubernetes.api.model.Service;
 import io.fabric8.kubernetes.api.model.ServicePort;
 import io.fabric8.kubernetes.api.model.ServiceSpec;
@@ -388,6 +389,41 @@ class KubernetesClusterReadAdapterContractTest {
         public List<GenericKubernetesResource> listGeneric(String apiVersion, String kind, String namespace, Map<String, String> labels) {
             throwIfFailure();
             return filterByLabels(genericLists.getOrDefault(kind + "|" + namespace, List.of()), labels);
+        }
+
+        @Override
+        public GenericKubernetesResource applyGeneric(GenericKubernetesResource resource) {
+            throw new UnsupportedOperationException("read-only fake");
+        }
+
+        @Override
+        public void deleteGeneric(KubernetesResourceRef ref) {
+            throw new UnsupportedOperationException("read-only fake");
+        }
+
+        @Override
+        public Secret getSecret(String namespace, String name) {
+            throw new UnsupportedOperationException("read-only fake");
+        }
+
+        @Override
+        public Secret applySecret(Secret secret) {
+            throw new UnsupportedOperationException("read-only fake");
+        }
+
+        @Override
+        public void deleteSecret(String namespace, String name) {
+            throw new UnsupportedOperationException("read-only fake");
+        }
+
+        @Override
+        public Pod getPod(String namespace, String name) {
+            throw new UnsupportedOperationException("read-only fake");
+        }
+
+        @Override
+        public void deletePod(String namespace, String name) {
+            throw new UnsupportedOperationException("read-only fake");
         }
 
         @Override

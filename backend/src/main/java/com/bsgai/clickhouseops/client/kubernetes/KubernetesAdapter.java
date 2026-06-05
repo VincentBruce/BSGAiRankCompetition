@@ -25,6 +25,26 @@ public interface KubernetesAdapter extends AutoCloseable {
             List<KubernetesResourceRef> topLevelResourceRefs,
             int limit);
 
+    default KubernetesOperationResult applyUnitSet(KubernetesUnitSetApplyRequest request) {
+        throw new UnsupportedOperationException("Kubernetes write operations are not supported by this adapter.");
+    }
+
+    default KubernetesOperationResult deleteUnitSet(KubernetesUnitSetDeleteRequest request) {
+        throw new UnsupportedOperationException("Kubernetes write operations are not supported by this adapter.");
+    }
+
+    default KubernetesOperationResult applySecret(KubernetesSecretApplyRequest request) {
+        throw new UnsupportedOperationException("Kubernetes write operations are not supported by this adapter.");
+    }
+
+    default KubernetesOperationResult deleteSecret(KubernetesSecretDeleteRequest request) {
+        throw new UnsupportedOperationException("Kubernetes write operations are not supported by this adapter.");
+    }
+
+    default KubernetesOperationResult deletePod(KubernetesPodDeleteRequest request) {
+        throw new UnsupportedOperationException("Kubernetes write operations are not supported by this adapter.");
+    }
+
     @Override
     void close();
 }

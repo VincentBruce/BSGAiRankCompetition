@@ -1,7 +1,7 @@
 # PHASE 02.03 SPEC - Kubernetes 资源生命周期原语
 
-- Version: `v1.0`
-- Status: `confirmed`
+- Version: `v1.1`
+- Status: `implemented`
 - Depends on:
   - `docs/01_04_external_contract_foundation.md`
   - `docs/01_06_backend_package_organization.md`
@@ -11,6 +11,7 @@
   - `v0.1` (2026-06-05, draft): 初版草案；定义 UnitSet / Secret / Pod 删除等 Kubernetes 写操作原语、标签归属规则、脱敏边界与 adapter contract tests。
   - `v0.2` (2026-06-05, draft): 补齐 apply 归属校验、Pod 删除标签缺失 fail-safe 语义、02.04 残留/namespace 接管点，并收紧 annotations 不得改变结构字段。
   - `v1.0` (2026-06-05, confirmed): 确认 Kubernetes 资源生命周期原语边界、归属校验、Secret 脱敏、测试范围与验收门禁可执行，进入实现。
+  - `v1.1` (2026-06-05, implemented): 完成 UnitSet / Secret / Pod delete 写原语、typed operation descriptor、归属校验、Secret 脱敏与契约测试，标记本 phase 已实现。
 
 ---
 
