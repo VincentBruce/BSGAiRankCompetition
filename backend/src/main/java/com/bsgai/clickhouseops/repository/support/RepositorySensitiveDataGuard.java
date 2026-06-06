@@ -9,7 +9,18 @@ import tools.jackson.databind.JsonNode;
 public final class RepositorySensitiveDataGuard {
 
     private static final List<String> SENSITIVE_MARKERS =
-            List.of("password", "secret", "token", "apikey", "api_key", "kubeconfig");
+            List.of(
+                    "password",
+                    "secret",
+                    "token",
+                    "apikey",
+                    "api_key",
+                    "kubeconfig",
+                    "private key",
+                    "begin private key",
+                    "aes key",
+                    "aes_secret_key",
+                    "jdbc credential");
     private static final List<String> SAFE_REFERENCE_FIELDS =
             List.of("credentialSecretName", "credentialSecretKey");
 

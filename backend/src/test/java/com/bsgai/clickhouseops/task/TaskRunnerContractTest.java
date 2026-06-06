@@ -110,6 +110,29 @@ class TaskRunnerContractTest {
     }
 
     @Test
+    void failureReasonRedactsPrivateKeyMarkers() {
+        OperationTask task = task("task-private-key-failed", OperationTaskStatus.PENDING, NOW.plusMinutes(5));
+        taskRepository.claimableTask = task;
+        stepRepository.stepsByTask.put(task.id(), List.of(step("step-private-key", task.id(), 1, "VERIFY")));
+        String keyMarker = "BEGIN " + "PRIVATE KEY";
+
+        TaskRunner runner = runner(context -> {
+            context.startStep("VERIFY");
+            throw new IllegalStateException("""
+                    -----%s-----
+                    raw-key-material
+                    -----END PRIVATE KEY-----
+                    """.formatted(keyMarker));
+        });
+        runner.pollOnce();
+
+        assertThat(taskRepository.task(task.id()).failureReason())
+                .doesNotContain(keyMarker)
+                .doesNotContain("raw-key-material")
+                .isEqualTo(TaskFailureSanitizer.GENERIC_FAILURE_REASON);
+    }
+
+    @Test
     void timeoutSweepRunsBeforeClaimAndCollectsExpiredPendingTask() {
         OperationTask expired = task("task-expired", OperationTaskStatus.PENDING, NOW.minusSeconds(1));
         taskRepository.activeTasks.add(expired);

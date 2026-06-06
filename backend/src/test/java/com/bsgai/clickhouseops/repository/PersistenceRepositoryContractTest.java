@@ -172,6 +172,18 @@ class PersistenceRepositoryContractTest extends MySqlContainerSupport {
                         params(2),
                         "failed\n    at com.example.TaskRunner.run(TaskRunner.java:42)")))
                 .isInstanceOf(IllegalArgumentException.class);
+        String keyMarker = "BEGIN " + "PRIVATE KEY";
+        assertThatThrownBy(() -> operationTaskRepository.insert(task(
+                        "task-private-key",
+                        cluster.id(),
+                        OperationTaskStatus.FAILED,
+                        params(2),
+                        """
+                        -----%s-----
+                        raw-key-material
+                        -----END PRIVATE KEY-----
+                        """.formatted(keyMarker))))
+                .isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test

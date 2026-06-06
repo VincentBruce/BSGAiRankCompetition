@@ -42,6 +42,11 @@ public final class ExternalExceptionSanitizer {
                 || value.contains("secret")
                 || value.contains("apikey")
                 || value.contains("api_key")
-                || value.contains("kubeconfig");
+                || value.contains("kubeconfig")
+                || value.contains("private key")
+                || value.contains("begin private key")
+                || value.contains("aes key")
+                || value.contains("aes_secret_key")
+                || value.contains("jdbc credential");
     }
 }

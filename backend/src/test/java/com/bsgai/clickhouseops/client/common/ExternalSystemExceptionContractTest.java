@@ -47,4 +47,19 @@ class ExternalSystemExceptionContractTest {
                 .doesNotContain("contract statement body")
                 .doesNotContain("at com.example");
     }
+
+    @Test
+    void sanitizerRedactsPrivateKeyMarkersWithoutOtherSensitiveWords() {
+        String keyMarker = "BEGIN " + "PRIVATE KEY";
+        String sanitized = ExternalExceptionSanitizer.sanitize("""
+                -----%s-----
+                raw-key-material
+                -----END PRIVATE KEY-----
+                """.formatted(keyMarker));
+
+        assertThat(sanitized)
+                .doesNotContain(keyMarker)
+                .doesNotContain("raw-key-material")
+                .isEqualTo("External system call failed with redacted detail.");
+    }
 }

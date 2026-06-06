@@ -1,7 +1,7 @@
 # PHASE 02.12 SPEC - Phase 02 后端整体稳定化走查
 
-- Version: `v1.0`
-- Status: `confirmed`
+- Version: `v1.1`
+- Status: `implemented`
 - Depends on:
   - `docs/01_01_architecture_foundation.md`
   - `docs/01_02_backend_contract_foundation.md`
@@ -22,6 +22,7 @@
   - `docs/02_10_rolling_restart_backend.md`
   - `docs/02_11_scale_up_backend.md`
 - Changelog:
+  - `v1.1` (2026-06-06, implemented): 完成 Phase 02 后端整体 review / stabilization；补强 private key / AES key / JDBC credential 敏感标记在外部异常脱敏、task failure reason 与 repository guard 中的覆盖，确认 P0 / P1 清零并通过默认门禁、staged diff 与敏感词扫描。
   - `v1.0` (2026-06-06, confirmed): 定稿 Phase 02 后端整体稳定化走查规格；作为 02.01 - 02.11 全量实现后的 review / stabilization 执行入口。
   - `v0.2` (2026-06-06, draft): 修正 `-502101` 为 Kubernetes 资源读取失败口径，补充 monitoring 外部采集失败审查点、01.01 溯源依赖与 task handler 注册完备性检查。
   - `v0.1` (2026-06-06, draft): 初版草案；定义 Phase 02 后端功能完成后的整体代码走查、跨功能稳定化修复、默认门禁与收口规则。

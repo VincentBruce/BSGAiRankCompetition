@@ -13,7 +13,18 @@ final class TaskFailureSanitizer {
 
     private static final int MAX_LENGTH = 1024;
     private static final List<String> SENSITIVE_MARKERS =
-            List.of("password", "secret", "token", "apikey", "api_key", "kubeconfig");
+            List.of(
+                    "password",
+                    "secret",
+                    "token",
+                    "apikey",
+                    "api_key",
+                    "kubeconfig",
+                    "private key",
+                    "begin private key",
+                    "aes key",
+                    "aes_secret_key",
+                    "jdbc credential");
     private static final Pattern STACK_FRAME = Pattern.compile("(?m)^\\s*at [\\w.$]+\\(.+\\)$");
     private static final Pattern JDBC_URL = Pattern.compile("(?i)jdbc:[a-z0-9:_-]+://\\S+");
     private static final Pattern SQL_FRAGMENT =
