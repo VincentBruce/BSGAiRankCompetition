@@ -1,8 +1,8 @@
 import type { ComponentType } from 'react';
 
-import { ClusterListPlaceholder } from '../pages/ClusterListPlaceholder';
 import { ReferencePlaceholder } from '../pages/ReferencePlaceholder';
 import { TaskCenterPlaceholder } from '../pages/TaskCenterPlaceholder';
+import { ClustersPage } from '../pages/clusters/ClustersPage';
 
 export type AppRoute = 'clusters' | 'tasks' | 'reference';
 
@@ -18,7 +18,7 @@ export const appRoutes: AppRouteDefinition[] = [
     key: 'clusters',
     label: '集群列表',
     eyebrow: 'Clusters',
-    component: ClusterListPlaceholder,
+    component: ClustersPage,
   },
   {
     key: 'tasks',

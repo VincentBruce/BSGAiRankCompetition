@@ -1,0 +1,500 @@
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import type { ApiClientError } from '../../api/apiErrors';
+import {
+  getCluster,
+  getClusterEvents,
+  getClusterResources,
+  listClusters,
+} from '../../api/clusterApi';
+import type {
+  ClusterDetailResponse,
+  ClusterEventsResponse,
+  ClusterListResponse,
+  ClusterResourcesResponse,
+} from '../../api/clusterTypes';
+import { ClustersPage } from './ClustersPage';
+
+vi.mock('../../api/clusterApi', () => ({
+  listClusters: vi.fn(),
+  getCluster: vi.fn(),
+  getClusterResources: vi.fn(),
+  getClusterEvents: vi.fn(),
+}));
+
+const mockedListClusters = vi.mocked(listClusters);
+const mockedGetCluster = vi.mocked(getCluster);
+const mockedGetClusterResources = vi.mocked(getClusterResources);
+const mockedGetClusterEvents = vi.mocked(getClusterEvents);
+
+function envelope<T>(returnMessage: T) {
+  return {
+    time: '2026-06-06 10:00:00',
+    tid: 'tid-999-0123456789abcdef0123456789abcdef',
+    returnCode: '0',
+    returnMessage,
+  };
+}
+
+function apiError(args: Partial<ApiClientError> = {}): ApiClientError {
+  return {
+    kind: 'BACKEND_ERROR',
+    returnCode: '-404001',
+    tid: 'tid-999-fedcba9876543210fedcba9876543210',
+    message: '资源不存在',
+    returnMessage: { message: '资源不存在' },
+    ...args,
+  };
+}
+
+function clusterList(
+  overrides: Partial<ClusterListResponse> = {},
+): ClusterListResponse {
+  return {
+    items: [
+      {
+        id: 'cluster-1',
+        name: 'ch-prod-olap',
+        namespace: 'analytics-prod',
+        clickHouseReplicas: 2,
+        keeperReplicas: 3,
+        lifecyclePhase: 'RUNNING',
+        readiness: {
+          status: 'READY',
+          reasonCode: 'ALL_EXPECTED_REPLICAS_READY',
+          evidence: {
+            clickHouseExpected: 2,
+            clickHouseReady: 2,
+            keeperExpected: 3,
+            keeperReady: 3,
+          },
+        },
+        monitoring: { enabled: true, status: 'NOT_CHECKED' },
+        lastOperation: {
+          taskId: 'task-1',
+          type: 'HEALTH_DIAGNOSIS',
+          status: 'SUCCEEDED',
+          createdAt: '2026-06-06 09:00:00',
+        },
+        createdAt: '2026-06-06 08:00:00',
+      },
+    ],
+    page: 1,
+    size: 20,
+    total: 1,
+    ...overrides,
+  };
+}
+
+function clusterDetail(
+  overrides: Partial<ClusterDetailResponse> = {},
+): ClusterDetailResponse {
+  return {
+    id: 'cluster-1',
+    name: 'ch-prod-olap',
+    namespace: 'analytics-prod',
+    version: '26.3.9.8',
+    spec: {
+      clickHouseReplicas: 2,
+      keeperReplicas: 3,
+      cpu: '2',
+      memory: '4Gi',
+      diskSize: '100Gi',
+      storageClass: 'standard',
+      monitoringEnabled: true,
+    },
+    lifecyclePhase: 'RUNNING',
+    readiness: {
+      status: 'READY',
+      reasonCode: 'ALL_EXPECTED_REPLICAS_READY',
+      evidence: {
+        clickHouseExpected: 2,
+        clickHouseReady: 2,
+        keeperExpected: 3,
+        keeperReady: 3,
+      },
+    },
+    monitoring: { enabled: true, status: 'NOT_CHECKED' },
+    unitSets: [
+      {
+        component: 'CLICKHOUSE',
+        name: 'ch-prod-olap-clickhouse',
+        namespace: 'analytics-prod',
+        desiredReplicas: 2,
+        readyReplicas: 2,
+        readinessStatus: 'READY',
+        observedStatus: 'Running',
+        reasonCode: 'ALL_EXPECTED_REPLICAS_READY',
+      },
+      {
+        component: 'KEEPER',
+        name: 'ch-prod-olap-keeper',
+        namespace: 'analytics-prod',
+        desiredReplicas: 3,
+        readyReplicas: 3,
+        readinessStatus: 'READY',
+        observedStatus: 'Running',
+        reasonCode: 'ALL_EXPECTED_REPLICAS_READY',
+      },
+    ],
+    lastOperation: null,
+    createdAt: '2026-06-06 08:00:00',
+    updatedAt: '2026-06-06 09:30:00',
+    ...overrides,
+  };
+}
+
+function resources(
+  overrides: Partial<ClusterResourcesResponse> = {},
+): ClusterResourcesResponse {
+  return {
+    clusterId: 'cluster-1',
+    unitSets: [
+      {
+        component: 'CLICKHOUSE',
+        name: 'ch-prod-olap-clickhouse',
+        namespace: 'analytics-prod',
+        desiredReplicas: 2,
+        readyReplicas: 2,
+        readinessStatus: 'READY',
+        observedStatus: 'Running',
+        reasonCode: 'ALL_EXPECTED_REPLICAS_READY',
+      },
+    ],
+    units: [
+      {
+        component: 'CLICKHOUSE',
+        name: 'clickhouse-0',
+        namespace: 'analytics-prod',
+        podName: 'clickhouse-0',
+        readinessStatus: 'READY',
+        observedStatus: 'Running',
+        reasonCode: 'ALL_EXPECTED_REPLICAS_READY',
+      },
+    ],
+    pods: [
+      {
+        component: 'CLICKHOUSE',
+        name: 'clickhouse-0',
+        namespace: 'analytics-prod',
+        phase: 'Running',
+        ready: true,
+        restartCount: 0,
+        nodeName: 'worker-a-07',
+        reasonCode: 'ALL_EXPECTED_REPLICAS_READY',
+      },
+    ],
+    services: [
+      {
+        component: 'CLICKHOUSE',
+        name: 'ch-prod-olap',
+        namespace: 'analytics-prod',
+        type: 'ClusterIP',
+        ports: [{ name: 'tcp', port: 9000, protocol: 'TCP' }],
+        clusterIp: '10.0.0.10',
+      },
+    ],
+    pvcs: [
+      {
+        component: 'CLICKHOUSE',
+        name: 'data-clickhouse-0',
+        namespace: 'analytics-prod',
+        phase: 'Bound',
+        capacity: '100Gi',
+        storageClass: 'standard',
+        volumeName: 'pvc-001',
+      },
+    ],
+    unattributedPvcCount: 0,
+    ...overrides,
+  };
+}
+
+function events(
+  overrides: Partial<ClusterEventsResponse> = {},
+): ClusterEventsResponse {
+  return {
+    clusterId: 'cluster-1',
+    limit: 50,
+    items: [
+      {
+        type: 'Warning',
+        reason: 'FailedScheduling',
+        message: '0/3 nodes are available',
+        involvedObjectKind: 'Pod',
+        involvedObjectName: 'clickhouse-0',
+        firstSeenAt: '2026-06-06 08:01:00',
+        lastSeenAt: '2026-06-06 08:02:00',
+        count: 3,
+      },
+    ],
+    ...overrides,
+  };
+}
+
+describe('ClustersPage', () => {
+  beforeEach(() => {
+    mockedListClusters.mockResolvedValue(envelope(clusterList()));
+    mockedGetCluster.mockResolvedValue(envelope(clusterDetail()));
+    mockedGetClusterResources.mockResolvedValue(envelope(resources()));
+    mockedGetClusterEvents.mockResolvedValue(envelope(events()));
+  });
+
+  it('loads the cluster list on first render', async () => {
+    render(<ClustersPage />);
+
+    expect(mockedListClusters).toHaveBeenCalledWith({
+      keyword: '',
+      phase: '',
+      page: 1,
+      size: 20,
+    });
+    expect(await screen.findByText('ch-prod-olap')).toBeInTheDocument();
+    expect(screen.getByText('analytics-prod')).toBeInTheDocument();
+    expect(screen.getAllByText('运行中').length).toBeGreaterThan(0);
+    expect(screen.getByText('已就绪')).toBeInTheDocument();
+    expect(screen.getByText('等待采集')).toBeInTheDocument();
+    expect(screen.getByText('HEALTH_DIAGNOSIS')).toBeInTheDocument();
+  });
+
+  it('keeps the list frame visible while loading', () => {
+    mockedListClusters.mockReturnValue(new Promise(() => undefined));
+
+    render(<ClustersPage />);
+
+    expect(screen.getByRole('heading', { name: 'ClickHouse 集群' })).toBeInTheDocument();
+    expect(screen.getByText('正在加载集群列表')).toBeInTheDocument();
+  });
+
+  it('shows empty state without fake data', async () => {
+    mockedListClusters.mockResolvedValue(
+      envelope(clusterList({ items: [], total: 0 })),
+    );
+
+    render(<ClustersPage />);
+
+    expect(await screen.findByText('暂无集群')).toBeInTheDocument();
+    expect(screen.queryByText('ch-prod-olap')).not.toBeInTheDocument();
+  });
+
+  it('shows list error returnCode and tid without raw sensitive body or stack', async () => {
+    mockedListClusters.mockRejectedValue(
+      apiError({
+        message: 'raw response body contains password token kubeconfig stack',
+        returnMessage: { message: 'raw response body contains password token kubeconfig stack' },
+      }),
+    );
+
+    render(<ClustersPage />);
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('-404001');
+    expect(alert).toHaveTextContent('tid-999-fedcba9876543210fedcba9876543210');
+    expect(alert).not.toHaveTextContent(/password|secret|token|kubeconfig|stack/iu);
+  });
+
+  it('requests keyword and phase only after querying', async () => {
+    render(<ClustersPage />);
+    await screen.findByText('ch-prod-olap');
+
+    fireEvent.change(screen.getByLabelText('关键词'), {
+      target: { value: 'analytics' },
+    });
+    fireEvent.change(screen.getByLabelText('生命周期状态'), {
+      target: { value: 'RUNNING' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '查询' }));
+
+    await waitFor(() =>
+      expect(mockedListClusters).toHaveBeenLastCalledWith({
+        keyword: 'analytics',
+        phase: 'RUNNING',
+        page: 1,
+        size: 20,
+      }),
+    );
+  });
+
+  it('resets query conditions and reloads page one', async () => {
+    render(<ClustersPage />);
+    await screen.findByText('ch-prod-olap');
+
+    fireEvent.change(screen.getByLabelText('关键词'), {
+      target: { value: 'analytics' },
+    });
+    fireEvent.change(screen.getByLabelText('生命周期状态'), {
+      target: { value: 'RUNNING' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '重置' }));
+
+    await waitFor(() =>
+      expect(mockedListClusters).toHaveBeenLastCalledWith({
+        keyword: '',
+        phase: '',
+        page: 1,
+        size: 20,
+      }),
+    );
+  });
+
+  it('changes pages through pagination controls', async () => {
+    mockedListClusters.mockResolvedValue(
+      envelope(clusterList({ total: 45, page: 1 })),
+    );
+
+    render(<ClustersPage />);
+    await screen.findByText('ch-prod-olap');
+
+    fireEvent.click(screen.getByRole('button', { name: '下一页' }));
+
+    await waitFor(() =>
+      expect(mockedListClusters).toHaveBeenLastCalledWith({
+        keyword: '',
+        phase: '',
+        page: 2,
+        size: 20,
+      }),
+    );
+  });
+
+  it('does not render create or delete buttons', async () => {
+    render(<ClustersPage />);
+    await screen.findByText('ch-prod-olap');
+
+    expect(screen.queryByRole('button', { name: /创建/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /删除/ })).not.toBeInTheDocument();
+  });
+
+  it('opens detail and keeps list query after returning', async () => {
+    render(<ClustersPage />);
+    await screen.findByText('ch-prod-olap');
+
+    fireEvent.change(screen.getByLabelText('关键词'), {
+      target: { value: 'analytics' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '查询' }));
+    fireEvent.click(await screen.findByRole('button', { name: '查看详情' }));
+
+    expect(await screen.findByRole('heading', { name: 'ch-prod-olap' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '返回列表' }));
+
+    expect(screen.getByLabelText('关键词')).toHaveValue('analytics');
+  });
+
+  it('loads detail header and overview tab', async () => {
+    render(<ClustersPage />);
+    await screen.findByText('ch-prod-olap');
+
+    fireEvent.click(screen.getByRole('button', { name: '查看详情' }));
+
+    expect(await screen.findByRole('heading', { name: 'ch-prod-olap' })).toBeInTheDocument();
+    expect(screen.getByText('26.3.9.8')).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: '概览' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    expect(screen.getByText('ClickHouse UnitSet')).toBeInTheDocument();
+    expect(screen.getByText('Keeper UnitSet')).toBeInTheDocument();
+  });
+
+  it('shows dash for missing or non-numeric readiness evidence', async () => {
+    mockedGetCluster.mockResolvedValue(
+      envelope(
+        clusterDetail({
+          readiness: {
+            status: 'UNKNOWN',
+            reasonCode: 'K8S_STATUS_UNREADABLE',
+            evidence: {
+              clickHouseExpected: 'two',
+            },
+          },
+        }),
+      ),
+    );
+
+    render(<ClustersPage />);
+    await screen.findByText('ch-prod-olap');
+    fireEvent.click(screen.getByRole('button', { name: '查看详情' }));
+
+    const evidence = await screen.findByLabelText('readiness evidence');
+    expect(within(evidence).getByText('CH 期望')).toBeInTheDocument();
+    expect(within(evidence).getAllByText('-')).toHaveLength(4);
+  });
+
+  it('loads resources tab and keeps detail header when resources fail', async () => {
+    mockedGetClusterResources.mockRejectedValue(apiError({ returnCode: '-620' }));
+
+    render(<ClustersPage />);
+    await screen.findByText('ch-prod-olap');
+    fireEvent.click(screen.getByRole('button', { name: '查看详情' }));
+    expect(await screen.findByRole('heading', { name: 'ch-prod-olap' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Unit / Pod' }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('-620');
+    expect(screen.getByRole('heading', { name: 'ch-prod-olap' })).toBeInTheDocument();
+  });
+
+  it('shows resource sections and unattributed PVC hint', async () => {
+    mockedGetClusterResources.mockResolvedValue(
+      envelope(resources({ unattributedPvcCount: 2 })),
+    );
+
+    render(<ClustersPage />);
+    await screen.findByText('ch-prod-olap');
+    fireEvent.click(screen.getByRole('button', { name: '查看详情' }));
+    await screen.findByRole('heading', { name: 'ch-prod-olap' });
+    fireEvent.click(screen.getByRole('tab', { name: 'Unit / Pod' }));
+
+    expect(await screen.findByRole('table', { name: 'UnitSet 资源' })).toBeInTheDocument();
+    expect(screen.getByRole('table', { name: 'Unit 资源' })).toBeInTheDocument();
+    expect(screen.getByRole('table', { name: 'Pod 资源' })).toBeInTheDocument();
+    expect(screen.getByRole('table', { name: 'Service 资源' })).toBeInTheDocument();
+    expect(screen.getByRole('table', { name: 'PVC 资源' })).toBeInTheDocument();
+    expect(screen.getByText('发现 2 个归属不明 PVC')).toBeInTheDocument();
+    expect(screen.queryByText('CPU')).not.toBeInTheDocument();
+    expect(screen.queryByText('Memory')).not.toBeInTheDocument();
+  });
+
+  it('loads events on first tab open and can refresh them manually', async () => {
+    render(<ClustersPage />);
+    await screen.findByText('ch-prod-olap');
+    fireEvent.click(screen.getByRole('button', { name: '查看详情' }));
+    await screen.findByRole('heading', { name: 'ch-prod-olap' });
+
+    fireEvent.click(screen.getByRole('tab', { name: '集群事件' }));
+    expect(await screen.findByText('FailedScheduling')).toBeInTheDocument();
+    expect(mockedGetClusterEvents).toHaveBeenCalledWith('cluster-1', 50);
+
+    fireEvent.click(screen.getByRole('button', { name: '刷新事件' }));
+    await waitFor(() => expect(mockedGetClusterEvents).toHaveBeenCalledTimes(2));
+  });
+
+  it('keeps detail header when events fail', async () => {
+    mockedGetClusterEvents.mockRejectedValue(apiError({ returnCode: '-620' }));
+
+    render(<ClustersPage />);
+    await screen.findByText('ch-prod-olap');
+    fireEvent.click(screen.getByRole('button', { name: '查看详情' }));
+    await screen.findByRole('heading', { name: 'ch-prod-olap' });
+
+    fireEvent.click(screen.getByRole('tab', { name: '集群事件' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('-620');
+    expect(screen.getByRole('heading', { name: 'ch-prod-olap' })).toBeInTheDocument();
+  });
+
+  it('does not render disabled future detail tabs', async () => {
+    render(<ClustersPage />);
+    await screen.findByText('ch-prod-olap');
+    fireEvent.click(screen.getByRole('button', { name: '查看详情' }));
+    await screen.findByRole('heading', { name: 'ch-prod-olap' });
+
+    expect(screen.queryByRole('tab', { name: '健康诊断' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: '监控指标' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: '运维操作' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: '凭据' })).not.toBeInTheDocument();
+  });
+});

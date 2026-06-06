@@ -1,0 +1,123 @@
+import { useEffect, useState } from 'react';
+
+import type { ApiClientError } from '../../api/apiErrors';
+import { createNetworkError, isApiClientError } from '../../api/apiErrors';
+import { listClusters } from '../../api/clusterApi';
+import type {
+  ClusterLifecyclePhaseFilter,
+  ClusterListQuery,
+  ClusterListResponse,
+} from '../../api/clusterTypes';
+import { ClusterDetailPage } from './ClusterDetailPage';
+import { ClusterListPage } from './ClusterListPage';
+
+export type ClusterView = 'list' | 'detail';
+export type ClusterDetailTab = 'overview' | 'resources' | 'events';
+
+type ListState =
+  | { status: 'loading' }
+  | { status: 'success'; data: ClusterListResponse }
+  | { status: 'error'; error: ApiClientError };
+
+const pageSize = 20;
+
+export function ClustersPage() {
+  const [view, setView] = useState<ClusterView>('list');
+  const [clusterId, setClusterId] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<ClusterDetailTab>('overview');
+  const [keyword, setKeyword] = useState('');
+  const [phase, setPhase] = useState<ClusterLifecyclePhaseFilter>('');
+  const [draftKeyword, setDraftKeyword] = useState('');
+  const [draftPhase, setDraftPhase] = useState<ClusterLifecyclePhaseFilter>('');
+  const [page, setPage] = useState(1);
+  const [reloadKey, setReloadKey] = useState(0);
+  const [listState, setListState] = useState<ListState>({ status: 'loading' });
+
+  const query: ClusterListQuery = {
+    keyword,
+    phase,
+    page,
+    size: pageSize,
+  };
+
+  useEffect(() => {
+    if (view !== 'list') {
+      return;
+    }
+
+    let cancelled = false;
+    const currentQuery: ClusterListQuery = {
+      keyword,
+      phase,
+      page,
+      size: pageSize,
+    };
+
+    listClusters(currentQuery)
+      .then((result) => {
+        if (!cancelled) {
+          setListState({ status: 'success', data: result.returnMessage });
+        }
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) {
+          setListState({ status: 'error', error: normalizeApiError(error) });
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [keyword, page, phase, reloadKey, view]);
+
+  if (view === 'detail' && clusterId !== null) {
+    return (
+      <ClusterDetailPage
+        activeTab={activeTab}
+        clusterId={clusterId}
+        onBack={() => setView('list')}
+        onTabChange={setActiveTab}
+      />
+    );
+  }
+
+  return (
+    <ClusterListPage
+      listState={listState}
+      onOpenDetail={(nextClusterId) => {
+        setClusterId(nextClusterId);
+        setActiveTab('overview');
+        setView('detail');
+      }}
+      onPageChange={(nextPage) => {
+        setListState({ status: 'loading' });
+        setPage(nextPage);
+        setReloadKey((current) => current + 1);
+      }}
+      onQuery={() => {
+        setListState({ status: 'loading' });
+        setKeyword(draftKeyword);
+        setPhase(draftPhase);
+        setPage(1);
+        setReloadKey((current) => current + 1);
+      }}
+      onReset={() => {
+        setListState({ status: 'loading' });
+        setDraftKeyword('');
+        setDraftPhase('');
+        setKeyword('');
+        setPhase('');
+        setPage(1);
+        setReloadKey((current) => current + 1);
+      }}
+      onUpdateDraftKeyword={setDraftKeyword}
+      onUpdateDraftPhase={setDraftPhase}
+      query={query}
+      queryDraft={{ keyword: draftKeyword, phase: draftPhase }}
+    />
+  );
+}
+
+function normalizeApiError(error: unknown): ApiClientError {
+  return isApiClientError(error) ? error : createNetworkError();
+}

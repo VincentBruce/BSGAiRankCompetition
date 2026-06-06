@@ -89,8 +89,8 @@ export function AppShell() {
       <main className="app-main">
         <header className="app-topbar">
           <div>
-            <p className="eyebrow">Phase 03.01</p>
-            <p className="topbar-title">前端契约底座</p>
+            <p className="eyebrow">Phase 03.02</p>
+            <p className="topbar-title">集群只读前端</p>
           </div>
           <BackendStatusBadge
             service={backendService}

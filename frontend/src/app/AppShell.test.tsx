@@ -3,12 +3,18 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AppShell } from './AppShell';
 import { getSystemHealth } from '../api/systemApi';
+import { listClusters } from '../api/clusterApi';
 
 vi.mock('../api/systemApi', () => ({
   getSystemHealth: vi.fn(),
 }));
 
+vi.mock('../api/clusterApi', () => ({
+  listClusters: vi.fn(),
+}));
+
 const mockedGetSystemHealth = vi.mocked(getSystemHealth);
+const mockedListClusters = vi.mocked(listClusters);
 
 describe('AppShell', () => {
   beforeEach(() => {
@@ -20,6 +26,12 @@ describe('AppShell', () => {
         status: 'UP',
         service: 'clickhouse-ops-backend',
       },
+    });
+    mockedListClusters.mockResolvedValue({
+      time: '2026-06-06 10:00:00',
+      tid: 'tid-999-0123456789abcdef0123456789abcdef',
+      returnCode: '0',
+      returnMessage: { items: [], page: 1, size: 20, total: 0 },
     });
   });
 
@@ -42,13 +54,13 @@ describe('AppShell', () => {
     expect(screen.queryByRole('button', { name: /凭据/ })).not.toBeInTheDocument();
   });
 
-  it('opens the cluster list placeholder by default', () => {
+  it('opens the cluster list page by default', async () => {
     render(<AppShell />);
 
     expect(
       screen.getByRole('heading', { name: 'ClickHouse 集群' }),
     ).toBeInTheDocument();
-    expect(screen.getByText('集群列表占位')).toBeInTheDocument();
+    expect(await screen.findByText('暂无集群')).toBeInTheDocument();
   });
 
   it('switches to the task center placeholder', () => {

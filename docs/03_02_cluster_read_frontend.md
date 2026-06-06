@@ -1,7 +1,7 @@
 # PHASE 03.02 SPEC - 集群只读前端
 
-- Version: `v1.0`
-- Status: `confirmed`
+- Version: `v1.1`
+- Status: `implemented`
 - Depends on:
   - `docs/02_01_cluster_read_model.md`
   - `docs/03_01_frontend_contract_foundation.md`
@@ -11,6 +11,7 @@
   - `v0.1` (2026-06-06, draft): 初版草案；定义集群列表、集群详情、概览、Unit / Pod 与集群事件的前端只读纵切。
   - `v0.2` (2026-06-06, draft): 补齐 lastOperation 状态展示、clusters 容器归属、readiness evidence 防御读取与资源级状态测试口径。
   - `v1.0` (2026-06-06, confirmed): 确认 03.02 可进入实现；范围锁定为集群只读前端纵切，不包含写操作、监控图表、任务中心或凭据页面。
+  - `v1.1` (2026-06-06, implemented): 完成集群只读前端纵切；接入列表、详情、资源与事件 API，补齐 contract / component / security tests，并保持无后端、无新增 REST API、无生产依赖变更。
 
 ## 1. Purpose
 
