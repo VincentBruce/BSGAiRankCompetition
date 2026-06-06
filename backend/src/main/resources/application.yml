@@ -14,6 +14,8 @@ spring:
       mode: never
 
 clickhouse-ops:
+  monitoring:
+    collection-budget: ${CLICKHOUSE_OPS_MONITORING_COLLECTION_BUDGET:10s}
   external:
     kubernetes:
       mode: ${CLICKHOUSE_OPS_KUBERNETES_MODE:IN_CLUSTER}

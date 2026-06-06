@@ -1,8 +1,9 @@
 # PHASE 02.09 SPEC - 监控后端纵切
 
-- Version: `v1.0`
-- Status: `confirmed`
+- Version: `v1.1`
+- Status: `implemented`
 - Changelog:
+  - `v1.1` (2026-06-06, implemented): 完成 monitoring summary / series 后端读接口、固定指标族、Prometheus parser / query catalog、per-metric system table fallback、collection budget 与 contract tests；保持无 DB migration、无 task type、无生产依赖、无前端实现。
   - `v1.0` (2026-06-06, confirmed): 用户确认进入实现；锁定监控后端 summary / series 读接口、固定指标族、同步采集预算、Prometheus-first 与 system table fallback 契约。
   - `v0.2` (2026-06-06, draft): 收紧同步采集延迟预算、封闭 reasonCode 目录、区分 Prometheus endpoint 与 metric-local 解析失败、明确 fallback round-trip 约束。
   - `v0.1` (2026-06-06, draft): 初版草案；定义监控 summary / series 两个后端读接口、固定指标族、Prometheus 优先与 ClickHouse system table fallback 规则。
