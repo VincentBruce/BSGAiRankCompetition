@@ -1,7 +1,7 @@
 # PHASE 03.01 SPEC - 前端契约底座
 
-- Version: `v1.0`
-- Status: `confirmed`
+- Version: `v1.1`
+- Status: `implemented`
 - Depends on:
   - `docs/01_01_architecture_foundation.md`
   - `docs/01_02_backend_contract_foundation.md`
@@ -9,6 +9,7 @@
   - `docs/design/FrontendDesign.md`
   - `docs/design/opendesign/prototype.html`
 - Changelog:
+  - `v1.1` (2026-06-06, implemented): 完成前端契约底座实现；交付 API client、envelope 解析、tid 生成与透传、错误模型与脱敏展示、health probe、app shell、三项全局导航和占位页，并通过后端与前端默认门禁。
   - `v1.0` (2026-06-06, confirmed): 定稿前端契约底座规格；锁定 API client、响应解析、tid、错误展示、应用壳、测试门禁与后续页面接入边界，进入实现。
   - `v0.2` (2026-06-06, draft): 收紧敏感词扫描可移植回退、测试文件放置、通用错误码覆盖与样式落点，减少实现期歧义。
   - `v0.1` (2026-06-06, draft): 初版草案；定义 Phase 03 前端 API 契约层、tid 传播、错误展示、应用壳、测试门禁与后续页面接入边界。
