@@ -185,6 +185,32 @@ public class ClusterRepository {
     }
 
     @Transactional
+    public boolean markClickHouseReplicas(
+            String id,
+            ClusterLifecyclePhase expectedPhase,
+            int expectedReplicas,
+            int targetReplicas,
+            LocalDateTime updatedAt) {
+        int updatedRows = jdbcTemplate.update(
+                """
+                update clusters
+                set ch_replicas = :targetReplicas,
+                    updated_at = :updatedAt
+                where id = :id
+                  and lifecycle_phase = :expectedPhase
+                  and ch_replicas = :expectedReplicas
+                  and deleted_at is null
+                """,
+                Map.of(
+                        "id", id,
+                        "expectedPhase", expectedPhase.name(),
+                        "expectedReplicas", expectedReplicas,
+                        "targetReplicas", targetReplicas,
+                        "updatedAt", updatedAt));
+        return updatedRows == 1;
+    }
+
+    @Transactional
     public boolean softDelete(String id, LocalDateTime deletedAt) {
         return softDelete(id, null, deletedAt);
     }

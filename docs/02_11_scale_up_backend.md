@@ -1,7 +1,7 @@
 # PHASE 02.11 SPEC - ClickHouse 扩容后端纵切
 
-- Version: `v1.0`
-- Status: `confirmed`
+- Version: `v1.1`
+- Status: `implemented`
 - Depends on:
   - `docs/01_02_backend_contract_foundation.md`
   - `docs/01_03_persistence_foundation.md`
@@ -20,6 +20,7 @@
   - `v0.2` (2026-06-06, draft): 收紧 topology verify 不依赖旧 Pod 热重载 `remote_servers`；明确 health checker 中性返回契约、本地 sentinel DDL、apply 后 DB update 失败的重提自愈路径与实现可见性边界。
   - `v0.3` (2026-06-06, draft): 对齐 step result 字段白名单，补入 topology 与 cleanup 实际需要的脱敏字段。
   - `v1.0` (2026-06-06, confirmed): 用户确认扩容后端纵切范围、topology / sentinel 验证、失败不回滚与测试门禁可执行，进入实现。
+  - `v1.1` (2026-06-06, implemented): 落地 ClickHouse `2 -> 3` 扩容后端纵切；新增 scale-up 提交 API、`SCALE_OUT` handler、中性 health checker 复用、UnitSet apply、guarded expected replicas update、topology / sentinel 验证与脱敏 contract tests；`./mvnw verify` 通过。
 
 ## 1. Purpose
 

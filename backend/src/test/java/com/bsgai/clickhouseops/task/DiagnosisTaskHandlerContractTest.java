@@ -41,6 +41,7 @@ import com.bsgai.clickhouseops.repository.diagnosis.DiagnosisRunRepository;
 import com.bsgai.clickhouseops.repository.resource.ClusterResourceRepository;
 import com.bsgai.clickhouseops.repository.task.OperationTaskStepRepository;
 import com.bsgai.clickhouseops.service.cluster.create.ClusterCreateProperties;
+import com.bsgai.clickhouseops.service.diagnosis.DefaultClusterHealthChecker;
 import com.bsgai.clickhouseops.service.diagnosis.DiagnosisTaskHandler;
 import com.bsgai.clickhouseops.service.diagnosis.DiagnosisVerdictAggregator;
 import java.time.Clock;
@@ -78,13 +79,14 @@ class DiagnosisTaskHandlerContractTest {
     private final DiagnosisTaskHandler handler = new DiagnosisTaskHandler(
             runRepository,
             itemRepository,
-            resourceRepository,
-            credentialRepository,
-            kubernetesAdapter,
-            sqlExecutor,
-            prometheusAdapter,
+            new DefaultClusterHealthChecker(
+                    resourceRepository,
+                    credentialRepository,
+                    kubernetesAdapter,
+                    sqlExecutor,
+                    prometheusAdapter,
+                    clusterCreateProperties()),
             new DiagnosisVerdictAggregator(),
-            clusterCreateProperties(),
             clock);
 
     @BeforeEach

@@ -284,6 +284,79 @@ class PersistenceRepositoryContractTest extends MySqlContainerSupport {
     }
 
     @Test
+    void clusterExpectedReplicasUpdateIsGuardedByIdLifecycleDeletedAndCurrentReplicaCount() {
+        String suffix = UUID.randomUUID().toString().substring(0, 8);
+        Cluster runningTwo = cluster(
+                "cluster-scale-running-" + suffix,
+                "analytics-" + suffix,
+                "ch-scale-running-" + suffix,
+                2,
+                3,
+                ClusterLifecyclePhase.RUNNING);
+        Cluster runningThree = cluster(
+                "cluster-scale-already-three-" + suffix,
+                "analytics-" + suffix,
+                "ch-scale-already-three-" + suffix,
+                3,
+                3,
+                ClusterLifecyclePhase.RUNNING);
+        Cluster failedTwo = cluster(
+                "cluster-scale-failed-" + suffix,
+                "analytics-" + suffix,
+                "ch-scale-failed-" + suffix,
+                2,
+                3,
+                ClusterLifecyclePhase.CREATE_FAILED);
+        Cluster deletedTwo = cluster(
+                "cluster-scale-deleted-" + suffix,
+                "analytics-" + suffix,
+                "ch-scale-deleted-" + suffix,
+                2,
+                3,
+                ClusterLifecyclePhase.RUNNING);
+        List.of(runningTwo, runningThree, failedTwo, deletedTwo).forEach(clusterRepository::insert);
+        clusterRepository.softDelete(deletedTwo.id(), at(70));
+
+        assertThat(clusterRepository.markClickHouseReplicas(
+                        runningTwo.id(),
+                        ClusterLifecyclePhase.RUNNING,
+                        2,
+                        3,
+                        at(71)))
+                .isTrue();
+        assertThat(clusterRepository.findActiveById(runningTwo.id()).orElseThrow().chReplicas()).isEqualTo(3);
+
+        assertThat(clusterRepository.markClickHouseReplicas(
+                        runningTwo.id(),
+                        ClusterLifecyclePhase.RUNNING,
+                        2,
+                        3,
+                        at(72)))
+                .isFalse();
+        assertThat(clusterRepository.markClickHouseReplicas(
+                        runningThree.id(),
+                        ClusterLifecyclePhase.RUNNING,
+                        2,
+                        3,
+                        at(73)))
+                .isFalse();
+        assertThat(clusterRepository.markClickHouseReplicas(
+                        failedTwo.id(),
+                        ClusterLifecyclePhase.RUNNING,
+                        2,
+                        3,
+                        at(74)))
+                .isFalse();
+        assertThat(clusterRepository.markClickHouseReplicas(
+                        deletedTwo.id(),
+                        ClusterLifecyclePhase.RUNNING,
+                        2,
+                        3,
+                        at(75)))
+                .isFalse();
+    }
+
+    @Test
     void clusterReadRepositoriesReturnTopLevelResourcesAndLatestTaskForCurrentPage() {
         String suffix = UUID.randomUUID().toString().substring(0, 8);
         Cluster cluster = cluster(

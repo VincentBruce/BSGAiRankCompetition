@@ -6,7 +6,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-final class UnitSetManifestBuilder {
+public final class UnitSetManifestBuilder {
 
     KubernetesUnitSetApplyRequest keeper(ClusterCreateCommand command, ClusterCreateNamePlan names) {
         return new KubernetesUnitSetApplyRequest(
@@ -25,7 +25,7 @@ final class UnitSetManifestBuilder {
                 Map.of());
     }
 
-    KubernetesUnitSetApplyRequest clickHouse(ClusterCreateCommand command, ClusterCreateNamePlan names) {
+    public KubernetesUnitSetApplyRequest clickHouse(ClusterCreateCommand command, ClusterCreateNamePlan names) {
         return new KubernetesUnitSetApplyRequest(
                 ClusterCreateConstants.API_VERSION_UNIT_OPERATOR,
                 names.namespace(),
