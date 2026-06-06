@@ -1,6 +1,6 @@
 # PHASE 02.11 SPEC - ClickHouse 扩容后端纵切
 
-- Version: `v1.1`
+- Version: `v1.2`
 - Status: `implemented`
 - Depends on:
   - `docs/01_02_backend_contract_foundation.md`
@@ -21,6 +21,7 @@
   - `v0.3` (2026-06-06, draft): 对齐 step result 字段白名单，补入 topology 与 cleanup 实际需要的脱敏字段。
   - `v1.0` (2026-06-06, confirmed): 用户确认扩容后端纵切范围、topology / sentinel 验证、失败不回滚与测试门禁可执行，进入实现。
   - `v1.1` (2026-06-06, implemented): 落地 ClickHouse `2 -> 3` 扩容后端纵切；新增 scale-up 提交 API、`SCALE_OUT` handler、中性 health checker 复用、UnitSet apply、guarded expected replicas update、topology / sentinel 验证与脱敏 contract tests；`./mvnw verify` 通过。
+  - `v1.2` (2026-06-06, implemented): Review hardening；topology verify 对 ClickHouse authentication / forbidden / misconfigured fatal errors 使用固定安全 reason 快速失败，timeout / unavailable / unknown 仍重试至 deadline。
 
 ## 1. Purpose
 
@@ -406,6 +407,7 @@ Rules:
 - 该 step 是新副本配置同步 retry 的承载点。
 - 新副本暂时未识别 3 副本时继续重试至 deadline。
 - 不要求旧 replica `0` / `1` 的 `system.clusters` 立即显示 3 副本；旧 Pod 是否热重载 `remote_servers` 未作为本阶段成功前提。
+- ClickHouse authentication / forbidden / misconfigured 这类 fatal errors 直接失败为 `SCALE_UP_TOPOLOGY_UNREADY`。
 - 查询失败或 replica unhealthy 可重试至 deadline。
 - deadline 前仍不满足则 task `FAILED` 或由 runtime 标记 `TIMEOUT`。
 - Step result 只记录 `replicasChecked`、`topologyReplicaCount`、`unhealthyReplicas`。

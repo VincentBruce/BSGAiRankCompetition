@@ -264,6 +264,27 @@ class ScaleUpTaskHandlerContractTest {
                 .doesNotContain("SELECT 1 failed");
     }
 
+    @Test
+    void fatalClickHouseTopologyFailureFailsFastWithSafeReason() {
+        sqlExecutor.failure = ExternalSystemException.of(
+                ExternalSystem.CLICKHOUSE,
+                ExternalErrorType.AUTHENTICATION_FAILED,
+                "auth failed password=topology-password jdbc:clickhouse://raw");
+        sqlExecutor.advanceClockOnFailure = Duration.ofMinutes(11);
+
+        assertThatThrownBy(() -> handler.execute(context(task())))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("SCALE_UP_TOPOLOGY_UNREADY");
+
+        assertThat(step("VERIFY_CLICKHOUSE_TOPOLOGY").failureReason())
+                .isEqualTo("SCALE_UP_TOPOLOGY_UNREADY")
+                .doesNotContain("password")
+                .doesNotContain("jdbc:clickhouse://")
+                .doesNotContain("auth failed");
+        assertThat(clusterRepository.currentReplicas).isEqualTo(3);
+        assertThat(clusterRepository.rollbackCalls).isZero();
+    }
+
     private TaskExecutionContext context(OperationTask task) {
         stepRepository.stepsByTask.put(task.id(), steps(task.id()));
         return new TaskExecutionContext(task, stepRepository, new TaskStateMachine(), clock);

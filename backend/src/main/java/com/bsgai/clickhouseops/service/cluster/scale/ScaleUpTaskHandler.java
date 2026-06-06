@@ -4,6 +4,7 @@ import com.bsgai.clickhouseops.client.clickhouse.ClickHouseConnectionTarget;
 import com.bsgai.clickhouseops.client.clickhouse.ClickHouseRow;
 import com.bsgai.clickhouseops.client.clickhouse.ClickHouseSqlExecutor;
 import com.bsgai.clickhouseops.client.common.ExternalErrorType;
+import com.bsgai.clickhouseops.client.common.ExternalSystem;
 import com.bsgai.clickhouseops.client.common.ExternalSystemException;
 import com.bsgai.clickhouseops.client.kubernetes.KubernetesAdapter;
 import com.bsgai.clickhouseops.client.kubernetes.KubernetesClusterRef;
@@ -368,6 +369,9 @@ public class ScaleUpTaskHandler implements TaskHandler {
                         return new StepValue<>(null, result);
                     }
                 } catch (RuntimeException exception) {
+                    if (isFatalClickHouseFailure(exception)) {
+                        throw failure(TOPOLOGY_UNREADY);
+                    }
                     // Retry until the task deadline; failure detail is intentionally not persisted.
                 }
                 sleepPollInterval();
@@ -563,6 +567,16 @@ public class ScaleUpTaskHandler implements TaskHandler {
     }
 
     private boolean isFatalKubernetesFailure(ExternalSystemException exception) {
+        return isFatalExternalFailure(exception);
+    }
+
+    private boolean isFatalClickHouseFailure(RuntimeException exception) {
+        return exception instanceof ExternalSystemException externalSystemException
+                && externalSystemException.getSystem() == ExternalSystem.CLICKHOUSE
+                && isFatalExternalFailure(externalSystemException);
+    }
+
+    private boolean isFatalExternalFailure(ExternalSystemException exception) {
         return exception.getType() == ExternalErrorType.AUTHENTICATION_FAILED
                 || exception.getType() == ExternalErrorType.FORBIDDEN
                 || exception.getType() == ExternalErrorType.MISCONFIGURED;
