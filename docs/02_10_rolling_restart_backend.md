@@ -1,8 +1,9 @@
 # PHASE 02.10 SPEC - 滚动重启后端纵切
 
-- Version: `v1.0`
-- Status: `confirmed`
+- Version: `v1.1`
+- Status: `implemented`
 - Changelog:
+  - `v1.1` (2026-06-06, implemented): 完成滚动重启提交 API、`ROLLING_RESTART` handler、Unit by Unit Pod delete / ready wait / SQL verify、Pod UID/deleting/ownedByControlPlane 内部快照扩展、契约测试与 `./mvnw verify` 验证；确认未新增 DB migration。
   - `v1.0` (2026-06-06, confirmed): 用户确认滚动重启后端纵切范围、Pod ownership 前置校验、Unit by Unit 执行、ready wait 与 SQL verify 契约可执行，进入实现。
   - `v0.3` (2026-06-06, draft): 补齐 `KubernetesPodSnapshot.ownedByControlPlane` 内部字段，确保 precheck ownership 校验可实现且与 `deletePod` guard 同源。
   - `v0.2` (2026-06-06, draft): 补齐 Pod ownership 标签传播事实、precheck 标签校验、Secret 读取时机、ready wait 暂缺 Pod 语义与响应状态澄清。
@@ -487,6 +488,6 @@ Rules:
 
 ## 14. Current Conclusion
 
-`confirmed`。
+`implemented`。
 
-本 spec 已确认，可进入实现。
+本阶段已实现滚动重启后端纵切，可通过任务中心查询执行进度与 step 结果；未新增前端页面、DB table 或 migration。

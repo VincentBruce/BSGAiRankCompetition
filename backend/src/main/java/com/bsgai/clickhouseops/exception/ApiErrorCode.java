@@ -19,6 +19,7 @@ public enum ApiErrorCode {
     CLUSTER_DELETE_STATE_CONFLICT(HttpStatus.CONFLICT, "-409104", "当前集群状态不允许删除"),
     CREDENTIAL_STATE_CONFLICT(HttpStatus.CONFLICT, "-409105", "当前凭据状态不允许该操作"),
     CLUSTER_DIAGNOSIS_STATE_CONFLICT(HttpStatus.CONFLICT, "-409106", "当前集群状态不允许诊断"),
+    CLUSTER_ROLLING_RESTART_STATE_CONFLICT(HttpStatus.CONFLICT, "-409107", "当前集群状态不允许滚动重启"),
     KUBERNETES_RESOURCE_READ_FAILED(HttpStatus.BAD_GATEWAY, "-502101", "Kubernetes 资源读取失败"),
     INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "-620", "Java 内部系统异常");
 

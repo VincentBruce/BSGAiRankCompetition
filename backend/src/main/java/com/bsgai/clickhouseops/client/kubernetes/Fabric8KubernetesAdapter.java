@@ -891,6 +891,7 @@ public class Fabric8KubernetesAdapter implements KubernetesAdapter {
                         .filter(Objects::nonNull)
                         .mapToInt(Integer::intValue)
                         .sum();
+        String clusterId = clusterIdFromLabels(pod);
         return new KubernetesPodSnapshot(
                 component,
                 metadata(pod).getName(),
@@ -899,7 +900,16 @@ public class Fabric8KubernetesAdapter implements KubernetesAdapter {
                 ready,
                 restartCount,
                 pod.getSpec() == null ? null : pod.getSpec().getNodeName(),
-                ready ? ReadinessReasonCode.ALL_EXPECTED_REPLICAS_READY : ReadinessReasonCode.EXPECTED_REPLICAS_NOT_READY);
+                ready ? ReadinessReasonCode.ALL_EXPECTED_REPLICAS_READY : ReadinessReasonCode.EXPECTED_REPLICAS_NOT_READY,
+                metadata(pod).getUid(),
+                metadata(pod).getDeletionTimestamp() != null && !metadata(pod).getDeletionTimestamp().isBlank(),
+                clusterId != null && isOwnedByControlPlane(pod, clusterId));
+    }
+
+    private String clusterIdFromLabels(io.fabric8.kubernetes.api.model.HasMetadata resource) {
+        ObjectMeta metadata = metadata(resource);
+        Map<String, String> labels = metadata.getLabels() == null ? Map.of() : metadata.getLabels();
+        return labels.get(KubernetesLabels.CLUSTER_ID);
     }
 
     private KubernetesServiceSnapshot toServiceSnapshot(Service service, Map<String, String> unitSetComponents) {

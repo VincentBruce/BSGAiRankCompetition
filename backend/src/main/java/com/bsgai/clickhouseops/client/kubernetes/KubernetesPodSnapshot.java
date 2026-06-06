@@ -10,5 +10,20 @@ public record KubernetesPodSnapshot(
         boolean ready,
         int restartCount,
         String nodeName,
-        ReadinessReasonCode reasonCode) {
+        ReadinessReasonCode reasonCode,
+        String uid,
+        boolean deleting,
+        boolean ownedByControlPlane) {
+
+    public KubernetesPodSnapshot(
+            String component,
+            String name,
+            String namespace,
+            String phase,
+            boolean ready,
+            int restartCount,
+            String nodeName,
+            ReadinessReasonCode reasonCode) {
+        this(component, name, namespace, phase, ready, restartCount, nodeName, reasonCode, null, false, false);
+    }
 }

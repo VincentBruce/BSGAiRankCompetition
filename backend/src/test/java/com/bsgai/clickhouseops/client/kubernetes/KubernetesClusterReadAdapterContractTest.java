@@ -91,6 +91,44 @@ class KubernetesClusterReadAdapterContractTest {
     }
 
     @Test
+    void podSnapshotsExposeInternalUidDeletionAndOwnershipWithoutChangingReadModelFields() {
+        KubernetesResourceRef clickhouseRef = unitSetRef("ch-a-clickhouse", "clickhouse");
+        resourceClient.genericByKey.put(key(clickhouseRef), generic(
+                "UnitSet",
+                "ch-a-clickhouse",
+                labels("clickhouse"),
+                Map.of("units", 2),
+                Map.of("readyUnits", 2),
+                List.of()));
+        resourceClient.genericLists.put(
+                "Unit|" + CLUSTER.namespace(),
+                List.of(generic(
+                        "Unit",
+                        "ch-a-clickhouse-0",
+                        labels("clickhouse"),
+                        Map.of(),
+                        Map.of("podName", "ch-a-clickhouse-0", "ready", true),
+                        ownerRefs("UnitSet", "ch-a-clickhouse"))));
+        Pod pod = pod("ch-a-clickhouse-0", labels("clickhouse"), ownerRefs("Unit", "ch-a-clickhouse-0"), true, 0);
+        pod.getMetadata().setUid("pod-uid-a");
+        pod.getMetadata().setDeletionTimestamp("2026-06-06T09:59:00Z");
+        resourceClient.pods.add(pod);
+
+        KubernetesClusterResourcesSnapshot snapshot = adapter.readResources(CLUSTER, List.of(clickhouseRef));
+
+        assertThat(snapshot.pods()).singleElement().satisfies(actual -> {
+            assertThat(actual.uid()).isEqualTo("pod-uid-a");
+            assertThat(actual.deleting()).isTrue();
+            assertThat(actual.ownedByControlPlane()).isTrue();
+            assertThat(actual.component()).isEqualTo("CLICKHOUSE");
+            assertThat(actual.name()).isEqualTo("ch-a-clickhouse-0");
+            assertThat(actual.namespace()).isEqualTo(CLUSTER.namespace());
+            assertThat(actual.phase()).isEqualTo("Running");
+            assertThat(actual.ready()).isTrue();
+        });
+    }
+
+    @Test
     void derivedResourcesFallBackToOwnerReferencesAndUnattributedPvcCountWhenLabelsAreMissing() {
         KubernetesResourceRef keeperRef = unitSetRef("ch-a-keeper", "keeper");
         resourceClient.genericByKey.put(key(keeperRef), generic(
