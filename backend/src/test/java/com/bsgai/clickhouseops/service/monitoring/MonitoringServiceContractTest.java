@@ -66,7 +66,7 @@ class MonitoringServiceContractTest {
     private final DefaultMonitoringService service = new DefaultMonitoringService(
             clusterRepository,
             prometheusAdapter,
-            new MonitoringPrometheusResponseParser(),
+            new MonitoringPrometheusResponseParser(clock),
             new MonitoringPrometheusQueryCatalog(),
             fallbackReader(),
             properties,

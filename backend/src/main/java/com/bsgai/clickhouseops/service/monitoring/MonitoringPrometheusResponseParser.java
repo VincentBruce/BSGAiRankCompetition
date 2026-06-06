@@ -2,9 +2,9 @@ package com.bsgai.clickhouseops.service.monitoring;
 
 import com.bsgai.clickhouseops.client.prometheus.PrometheusQueryResponse;
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDateTime;
-import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -17,8 +17,13 @@ import tools.jackson.databind.JsonNode;
 @Component
 public class MonitoringPrometheusResponseParser {
 
-    private static final ZoneId ZONE = ZoneId.of("Asia/Shanghai");
     private static final DateTimeFormatter FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+
+    private final Clock clock;
+
+    public MonitoringPrometheusResponseParser(Clock clock) {
+        this.clock = clock;
+    }
 
     public List<MonitoringSample> parseVector(PrometheusQueryResponse response) {
         JsonNode result = result(response, "vector");
@@ -125,7 +130,7 @@ public class MonitoringPrometheusResponseParser {
     }
 
     private String format(long epochSeconds) {
-        return LocalDateTime.ofInstant(Instant.ofEpochSecond(epochSeconds), ZONE).format(FORMATTER);
+        return LocalDateTime.ofInstant(Instant.ofEpochSecond(epochSeconds), clock.getZone()).format(FORMATTER);
     }
 
     private boolean safe(String value) {

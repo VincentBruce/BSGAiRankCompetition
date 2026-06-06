@@ -5,7 +5,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.bsgai.clickhouseops.client.prometheus.PrometheusQueryResponse;
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.time.Instant;
+import java.time.ZoneId;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.node.ArrayNode;
@@ -15,8 +17,9 @@ import tools.jackson.databind.node.ObjectNode;
 class MonitoringPrometheusParserAndCatalogContractTest {
 
     private static final JsonNodeFactory JSON = JsonNodeFactory.instance;
+    private static final Clock CLOCK = Clock.fixed(Instant.parse("2026-06-06T03:30:00Z"), ZoneId.of("Asia/Shanghai"));
 
-    private final MonitoringPrometheusResponseParser parser = new MonitoringPrometheusResponseParser();
+    private final MonitoringPrometheusResponseParser parser = new MonitoringPrometheusResponseParser(CLOCK);
     private final MonitoringPrometheusQueryCatalog catalog = new MonitoringPrometheusQueryCatalog();
 
     @Test
@@ -52,6 +55,17 @@ class MonitoringPrometheusParserAndCatalogContractTest {
                 .extracting(MonitoringPoint::at)
                 .containsExactly("2026-06-06 11:29:00", "2026-06-06 11:30:00");
         assertThat(parsed.getFirst().points().getLast().value()).isEqualByComparingTo(new BigDecimal("3.25"));
+    }
+
+    @Test
+    void formatsSampleTimeWithInjectedClockZone() {
+        MonitoringPrometheusResponseParser utcParser = new MonitoringPrometheusResponseParser(
+                Clock.fixed(Instant.parse("2026-06-06T03:30:00Z"), ZoneId.of("UTC")));
+
+        List<MonitoringSample> samples = utcParser.parseVector(
+                new PrometheusQueryResponse(root("vector", List.of(vectorResult("ch-a-clickhouse-0", "0.42")))));
+
+        assertThat(samples.getFirst().at()).isEqualTo("2026-06-06 03:30:00");
     }
 
     @Test

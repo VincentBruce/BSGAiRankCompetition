@@ -1,8 +1,9 @@
 # PHASE 02.09 SPEC - 监控后端纵切
 
-- Version: `v1.1`
+- Version: `v1.2`
 - Status: `implemented`
 - Changelog:
+  - `v1.2` (2026-06-06, implemented): Review 后对齐 Prometheus parser 样本时间与注入 `Clock` 时区，并将 `REPLICA_STATUS` fallback intent 收敛为单一异常副本计数口径，避免扩展 by-reason API 形状。
   - `v1.1` (2026-06-06, implemented): 完成 monitoring summary / series 后端读接口、固定指标族、Prometheus parser / query catalog、per-metric system table fallback、collection budget 与 contract tests；保持无 DB migration、无 task type、无生产依赖、无前端实现。
   - `v1.0` (2026-06-06, confirmed): 用户确认进入实现；锁定监控后端 summary / series 读接口、固定指标族、同步采集预算、Prometheus-first 与 system table fallback 契约。
   - `v0.2` (2026-06-06, draft): 收紧同步采集延迟预算、封闭 reasonCode 目录、区分 Prometheus endpoint 与 metric-local 解析失败、明确 fallback round-trip 约束。
@@ -488,7 +489,7 @@ Allowed fallback intents:
 | --- | --- |
 | `QUERY_QPS` | count finished queries in selected window divided by window seconds |
 | `ACTIVE_PARTS` | count active parts |
-| `REPLICA_STATUS` | count readonly / delayed / queued replicas by reason |
+| `REPLICA_STATUS` | count readonly / session-expired / queued replicas as one abnormal replica total |
 | `MUTATION_MERGE` | count unfinished mutations and running merges |
 
 Rules:
