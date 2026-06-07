@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiClientError } from '../../api/apiErrors';
 import * as clusterApiModule from '../../api/clusterApi';
 import * as diagnosisApiModule from '../../api/diagnosisApi';
+import * as monitoringApiModule from '../../api/monitoringApi';
 import {
   createCluster,
   deleteCluster,
@@ -17,6 +18,10 @@ import {
   listClusterDiagnoses,
   submitDiagnosis,
 } from '../../api/diagnosisApi';
+import {
+  getMonitoringSeries,
+  getMonitoringSummary,
+} from '../../api/monitoringApi';
 import type {
   ClusterDetailResponse,
   ClusterEventsResponse,
@@ -40,6 +45,11 @@ vi.mock('../../api/diagnosisApi', () => ({
   getDiagnosis: vi.fn(),
 }));
 
+vi.mock('../../api/monitoringApi', () => ({
+  getMonitoringSummary: vi.fn(),
+  getMonitoringSeries: vi.fn(),
+}));
+
 const mockedListClusters = vi.mocked(listClusters);
 const mockedGetCluster = vi.mocked(getCluster);
 const mockedGetClusterResources = vi.mocked(getClusterResources);
@@ -61,6 +71,16 @@ const mockedListClusterDiagnoses = vi.mocked(
 );
 const mockedGetDiagnosis = vi.mocked(
   (diagnosisApiModule as { getDiagnosis: typeof getDiagnosis }).getDiagnosis,
+);
+const mockedGetMonitoringSummary = vi.mocked(
+  (monitoringApiModule as {
+    getMonitoringSummary: typeof getMonitoringSummary;
+  }).getMonitoringSummary,
+);
+const mockedGetMonitoringSeries = vi.mocked(
+  (monitoringApiModule as {
+    getMonitoringSeries: typeof getMonitoringSeries;
+  }).getMonitoringSeries,
 );
 
 function envelope<T>(returnMessage: T) {
@@ -329,6 +349,62 @@ function diagnosisDetail(overrides: Record<string, unknown> = {}) {
   };
 }
 
+function monitoringSummary(overrides: Record<string, unknown> = {}) {
+  return {
+    clusterId: 'cluster-1',
+    clusterName: 'ch-prod-olap',
+    window: '5m',
+    generatedAt: '2026-06-07 10:00:00',
+    metrics: [
+      {
+        metric: 'POD_CPU',
+        unit: 'cores',
+        status: 'OK',
+        source: 'PROMETHEUS',
+        reasonCode: null,
+        current: [
+          {
+            labels: { pod: 'clickhouse-0' },
+            value: 0.42,
+            at: '2026-06-07 09:59:50',
+          },
+        ],
+      },
+    ],
+    ...overrides,
+  };
+}
+
+function monitoringSeries(overrides: Record<string, unknown> = {}) {
+  return {
+    clusterId: 'cluster-1',
+    clusterName: 'ch-prod-olap',
+    range: '1h',
+    stepSeconds: 60,
+    startAt: '2026-06-07 09:00:00',
+    endAt: '2026-06-07 10:00:00',
+    metrics: [
+      {
+        metric: 'POD_CPU',
+        unit: 'cores',
+        status: 'OK',
+        source: 'PROMETHEUS',
+        reasonCode: null,
+        series: [
+          {
+            labels: { pod: 'clickhouse-0' },
+            points: [
+              { at: '2026-06-07 09:59:00', value: 0.3 },
+              { at: '2026-06-07 10:00:00', value: 0.42 },
+            ],
+          },
+        ],
+      },
+    ],
+    ...overrides,
+  };
+}
+
 describe('ClustersPage', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -359,6 +435,8 @@ describe('ClustersPage', () => {
         status: 'PENDING',
       }),
     );
+    mockedGetMonitoringSummary.mockResolvedValue(envelope(monitoringSummary()));
+    mockedGetMonitoringSeries.mockResolvedValue(envelope(monitoringSeries()));
   });
 
   it('loads the cluster list on first render', async () => {
@@ -1345,13 +1423,32 @@ describe('ClustersPage', () => {
     expect(screen.getByRole('heading', { name: 'ch-prod-olap' })).toBeInTheDocument();
   });
 
-  it('does not render disabled future detail tabs', async () => {
+  it('renders monitoring tab in order and loads metrics only after opening it', async () => {
     render(<ClustersPage />);
     await screen.findByText('ch-prod-olap');
     fireEvent.click(screen.getByRole('button', { name: '查看详情' }));
     await screen.findByRole('heading', { name: 'ch-prod-olap' });
 
-    expect(screen.queryByRole('tab', { name: '监控指标' })).not.toBeInTheDocument();
+    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual([
+      '概览',
+      'Unit / Pod',
+      '健康诊断',
+      '监控指标',
+      '集群事件',
+    ]);
+    expect(mockedGetMonitoringSummary).not.toHaveBeenCalled();
+    expect(mockedGetMonitoringSeries).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('tab', { name: '监控指标' }));
+
+    expect(await screen.findByRole('heading', { name: '监控指标' })).toBeInTheDocument();
+    expect(mockedGetMonitoringSummary).toHaveBeenCalledWith('cluster-1', {
+      window: '5m',
+    });
+    expect(mockedGetMonitoringSeries).toHaveBeenCalledWith('cluster-1', {
+      range: '1h',
+    });
+    expect(screen.getAllByText('420 m').length).toBeGreaterThan(0);
     expect(screen.queryByRole('tab', { name: '运维操作' })).not.toBeInTheDocument();
     expect(screen.queryByRole('tab', { name: '凭据' })).not.toBeInTheDocument();
   });

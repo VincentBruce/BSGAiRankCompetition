@@ -1,7 +1,7 @@
 # PHASE 03.07 SPEC - 监控指标前端
 
-- Version: `v1.0`
-- Status: `confirmed`
+- Version: `v1.1`
+- Status: `implemented`
 - Depends on:
   - `docs/02_09_monitoring_backend.md`
   - `docs/03_01_frontend_contract_foundation.md`
@@ -10,6 +10,7 @@
   - `docs/design/FrontendDesign.md`
   - `docs/design/opendesign/prototype.html`
 - Changelog:
+  - `v1.1` (2026-06-07, implemented): 完成监控指标前端纵切；接入 02.09 summary / series API，新增 6 项指标展示、来源/降级/原因映射、轻量趋势展示、labels 脱敏复用、summary / series 独立错误与迟到响应防护，并补齐 API / mapping / component tests。
   - `v1.0` (2026-06-07, confirmed): 确认监控指标前端阶段规格；锁定 summary / series 接入、指标展示、降级语义、脱敏复用与请求竞态防护，可进入实现。
   - `v0.2` (2026-06-07, draft): 收紧 labels 脱敏复用边界、summary / series 陈旧响应防护、未知 unit fallback 与组件测试落点。
   - `v0.1` (2026-06-07, draft): 初版草案；定义集群详情监控指标 Tab、summary / series API 接入、6 项指标展示、来源标注、降级状态与前端测试要求。

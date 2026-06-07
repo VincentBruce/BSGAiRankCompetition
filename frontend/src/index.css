@@ -838,6 +838,178 @@ tr:last-child td {
   white-space: pre-wrap;
 }
 
+.monitoring-head {
+  align-items: flex-end;
+}
+
+.monitoring-controls {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.monitoring-controls label {
+  display: grid;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.monitoring-controls select {
+  min-height: 34px;
+  padding: 6px 9px;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+
+.monitoring-meta,
+.monitoring-trend__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  color: var(--muted);
+  font-family:
+    ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Monaco, Consolas,
+    monospace;
+  font-size: 12px;
+}
+
+.monitoring-meta span,
+.monitoring-trend__meta span {
+  padding: 4px 7px;
+  background: #0b0b0b;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+
+.monitoring-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.monitoring-card {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  padding: 14px;
+  background: var(--surface-raised);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.monitoring-card__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.monitoring-card h3 {
+  margin: 4px 0 0;
+  font-size: 17px;
+  letter-spacing: 0;
+}
+
+.status-stack {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.monitoring-card__summary {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin: 0;
+}
+
+.monitoring-card__summary div {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.monitoring-card__summary dt,
+.monitoring-labels strong {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.monitoring-card__summary dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+
+.monitoring-labels,
+.monitoring-current-list,
+.monitoring-point-list {
+  display: grid;
+  gap: 8px;
+}
+
+.monitoring-labels {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.monitoring-labels span,
+.monitoring-current-list div,
+.monitoring-point-list div {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  padding: 8px;
+  background: #0b0b0b;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
+
+.monitoring-current-list div {
+  grid-template-columns: minmax(90px, 0.6fr) minmax(120px, 0.9fr) minmax(0, 1fr);
+}
+
+.monitoring-trend {
+  display: grid;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.monitoring-trend__body {
+  display: grid;
+  gap: 10px;
+}
+
+.monitoring-trend__svg {
+  width: 100%;
+  height: 96px;
+  color: var(--accent);
+  background: #0b0b0b;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+
+.monitoring-point-list ul {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.monitoring-point-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
 .placeholder-grid,
 .source-grid {
   display: grid;
@@ -909,6 +1081,8 @@ tr:last-child td {
   .placeholder-grid,
   .source-grid,
   .form-grid--three,
+  .monitoring-grid,
+  .monitoring-labels,
   .delete-summary,
   .risk-list {
     grid-template-columns: 1fr;

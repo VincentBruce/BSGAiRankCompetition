@@ -87,9 +87,10 @@ function buildRequestUrl(baseUrl: string, path: string): string {
 
   if (/^https?:\/\//u.test(trimmedBase)) {
     const url = new URL(trimmedBase);
-    url.pathname = joinUrlPath(url.pathname, normalizedPath);
-    url.search = '';
-    url.hash = '';
+    const requestUrl = new URL(normalizedPath, 'http://request.local');
+    url.pathname = joinUrlPath(url.pathname, requestUrl.pathname);
+    url.search = requestUrl.search;
+    url.hash = requestUrl.hash;
     return url.toString();
   }
 

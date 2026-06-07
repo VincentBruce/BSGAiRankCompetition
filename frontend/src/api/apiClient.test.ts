@@ -220,4 +220,18 @@ describe('api client contract', () => {
       'https://control-plane.example.com/api/system/health',
     );
   });
+
+  it('preserves query strings when joining an absolute base URL', async () => {
+    const fetchImpl = mockFetch(() => jsonResponse(envelope({ ok: true })));
+    const client = createApiClient({
+      fetchImpl,
+      baseUrl: 'https://control-plane.example.com/api/',
+    });
+
+    await client.get('/api/clusters/cluster-1/monitoring/summary?window=5m');
+
+    expect(fetchImpl.mock.calls[0]?.[0]).toBe(
+      'https://control-plane.example.com/api/clusters/cluster-1/monitoring/summary?window=5m',
+    );
+  });
 });
