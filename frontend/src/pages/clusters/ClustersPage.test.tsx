@@ -382,6 +382,38 @@ describe('ClustersPage', () => {
     expect(screen.getByLabelText('关键词')).toHaveValue('analytics');
   });
 
+  it('opens recent task from cluster list through the provided callback', async () => {
+    const onOpenTask = vi.fn();
+    render(<ClustersPage onOpenTask={onOpenTask} />);
+    await screen.findByText('ch-prod-olap');
+
+    fireEvent.click(screen.getByRole('button', { name: /查看任务 task-1/ }));
+
+    expect(onOpenTask).toHaveBeenCalledWith('task-1');
+    expect(screen.queryByRole('button', { name: /取消/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /重试/ })).not.toBeInTheDocument();
+  });
+
+  it('does not render recent task entry when lastOperation is null', async () => {
+    mockedListClusters.mockResolvedValue(
+      envelope(
+        clusterList({
+          items: [
+            {
+              ...clusterList().items[0],
+              lastOperation: null,
+            },
+          ],
+        }),
+      ),
+    );
+    const onOpenTask = vi.fn();
+    render(<ClustersPage onOpenTask={onOpenTask} />);
+
+    expect(await screen.findByText('暂无最近任务')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /查看任务/ })).not.toBeInTheDocument();
+  });
+
   it('loads detail header and overview tab', async () => {
     render(<ClustersPage />);
     await screen.findByText('ch-prod-olap');
@@ -396,6 +428,32 @@ describe('ClustersPage', () => {
     );
     expect(screen.getByText('ClickHouse UnitSet')).toBeInTheDocument();
     expect(screen.getByText('Keeper UnitSet')).toBeInTheDocument();
+  });
+
+  it('opens recent task from cluster detail through the provided callback', async () => {
+    mockedGetCluster.mockResolvedValue(
+      envelope(
+        clusterDetail({
+          lastOperation: {
+            taskId: 'detail-task-1',
+            type: 'ROLLING_RESTART',
+            status: 'RUNNING',
+            createdAt: '2026-06-06 09:10:00',
+          },
+        }),
+      ),
+    );
+    const onOpenTask = vi.fn();
+    render(<ClustersPage onOpenTask={onOpenTask} />);
+    await screen.findByText('ch-prod-olap');
+
+    fireEvent.click(screen.getByRole('button', { name: '查看详情' }));
+    expect(await screen.findByRole('heading', { name: 'ch-prod-olap' })).toBeInTheDocument();
+    fireEvent.click(
+      screen.getByRole('button', { name: /查看任务 detail-task-1/ }),
+    );
+
+    expect(onOpenTask).toHaveBeenCalledWith('detail-task-1');
   });
 
   it('shows dash for missing or non-numeric readiness evidence', async () => {

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import type { ApiClientError } from '../api/apiErrors';
 import { createNetworkError, isApiClientError } from '../api/apiErrors';
@@ -6,10 +6,18 @@ import { getSystemHealth } from '../api/systemApi';
 import { AppErrorBanner } from '../components/AppErrorBanner';
 import type { BackendStatus } from '../components/BackendStatusBadge';
 import { BackendStatusBadge } from '../components/BackendStatusBadge';
+import { ReferencePlaceholder } from '../pages/ReferencePlaceholder';
+import { ClustersPage } from '../pages/clusters/ClustersPage';
+import {
+  TaskCenterPage,
+  type TaskRouteIntent,
+} from '../pages/tasks/TaskCenterPage';
 import { appRoutes, type AppRoute } from './appRoutes';
 
 export function AppShell() {
   const [activeRoute, setActiveRoute] = useState<AppRoute>('clusters');
+  const [taskRouteIntent, setTaskRouteIntent] =
+    useState<TaskRouteIntent | null>(null);
   const [backendStatus, setBackendStatus] =
     useState<BackendStatus>('checking');
   const [backendTid, setBackendTid] = useState<string | null>(null);
@@ -47,12 +55,20 @@ export function AppShell() {
     };
   }, []);
 
-  const ActivePage = useMemo(
-    () =>
-      appRoutes.find((route) => route.key === activeRoute)?.component ??
-      appRoutes[0].component,
-    [activeRoute],
-  );
+  function openTaskDetail(taskId: string) {
+    setTaskRouteIntent((current) => ({
+      taskId,
+      nonce: (current?.nonce ?? 0) + 1,
+    }));
+    setActiveRoute('tasks');
+  }
+
+  function switchRoute(route: AppRoute) {
+    if (route === 'tasks') {
+      setTaskRouteIntent(null);
+    }
+    setActiveRoute(route);
+  }
 
   return (
     <div className="app-shell">
@@ -71,7 +87,7 @@ export function AppShell() {
               aria-current={route.key === activeRoute ? 'page' : undefined}
               className={route.key === activeRoute ? 'is-active' : undefined}
               key={route.key}
-              onClick={() => setActiveRoute(route.key)}
+              onClick={() => switchRoute(route.key)}
               type="button"
             >
               <span>{route.eyebrow}</span>
@@ -89,8 +105,8 @@ export function AppShell() {
       <main className="app-main">
         <header className="app-topbar">
           <div>
-            <p className="eyebrow">Phase 03.02</p>
-            <p className="topbar-title">集群只读前端</p>
+            <p className="eyebrow">Control Plane</p>
+            <p className="topbar-title">ClickHouse 运维控制台</p>
           </div>
           <BackendStatusBadge
             service={backendService}
@@ -101,7 +117,20 @@ export function AppShell() {
 
         <div className="app-content">
           <AppErrorBanner error={globalError} />
-          <ActivePage />
+          {activeRoute === 'clusters' ? (
+            <ClustersPage onOpenTask={openTaskDetail} />
+          ) : null}
+          {activeRoute === 'tasks' ? (
+            <TaskCenterPage
+              key={
+                taskRouteIntent === null
+                  ? 'tasks-list'
+                  : `tasks-${taskRouteIntent.taskId}-${taskRouteIntent.nonce}`
+              }
+              routeIntent={taskRouteIntent}
+            />
+          ) : null}
+          {activeRoute === 'reference' ? <ReferencePlaceholder /> : null}
         </div>
       </main>
     </div>

@@ -379,14 +379,32 @@ button:focus-visible {
   font-weight: 800;
 }
 
-.cluster-toolbar {
+.link-button {
+  display: inline;
+  padding: 0;
+  color: var(--accent);
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+
+.link-button:hover {
+  color: #fdff9a;
+}
+
+.cluster-toolbar,
+.task-toolbar {
   display: grid;
   grid-template-columns: minmax(220px, 1fr) minmax(180px, 240px) auto;
   gap: 12px;
   align-items: end;
 }
 
-.cluster-toolbar label {
+.cluster-toolbar label,
+.task-toolbar label {
   display: grid;
   gap: 6px;
   color: var(--muted);
@@ -394,7 +412,8 @@ button:focus-visible {
 }
 
 .cluster-toolbar input,
-.cluster-toolbar select {
+.cluster-toolbar select,
+.task-toolbar select {
   min-height: 38px;
   padding: 8px 10px;
   color: var(--text);
@@ -618,6 +637,16 @@ tr:last-child td {
   background: color-mix(in oklab, var(--warning), transparent 88%);
   border: 1px solid color-mix(in oklab, var(--warning), var(--border) 50%);
   border-radius: 8px;
+}
+
+.safe-json {
+  min-width: 220px;
+  max-width: 420px;
+  max-height: 220px;
+  margin: 0;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
 }
 
 .placeholder-grid,

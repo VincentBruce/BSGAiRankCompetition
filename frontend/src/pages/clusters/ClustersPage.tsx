@@ -21,7 +21,11 @@ type ListState =
 
 const pageSize = 20;
 
-export function ClustersPage() {
+export function ClustersPage({
+  onOpenTask,
+}: {
+  onOpenTask?: (taskId: string) => void;
+}) {
   const [view, setView] = useState<ClusterView>('list');
   const [clusterId, setClusterId] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<ClusterDetailTab>('overview');
@@ -76,6 +80,7 @@ export function ClustersPage() {
         activeTab={activeTab}
         clusterId={clusterId}
         onBack={() => setView('list')}
+        onOpenTask={onOpenTask}
         onTabChange={setActiveTab}
       />
     );
@@ -89,6 +94,7 @@ export function ClustersPage() {
         setActiveTab('overview');
         setView('detail');
       }}
+      onOpenTask={onOpenTask}
       onPageChange={(nextPage) => {
         setListState({ status: 'loading' });
         setPage(nextPage);

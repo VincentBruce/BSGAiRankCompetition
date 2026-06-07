@@ -34,6 +34,7 @@ interface ClusterListPageProps {
   onReset: () => void;
   onPageChange: (page: number) => void;
   onOpenDetail: (clusterId: string) => void;
+  onOpenTask?: (taskId: string) => void;
 }
 
 export function ClusterListPage({
@@ -44,6 +45,7 @@ export function ClusterListPage({
   onReset,
   onPageChange,
   onOpenDetail,
+  onOpenTask,
   onUpdateDraftKeyword,
   onUpdateDraftPhase,
 }: ClusterListPageProps) {
@@ -126,6 +128,7 @@ export function ClusterListPage({
           <ClusterListTable
             clusters={listState.data.items}
             onOpenDetail={onOpenDetail}
+            onOpenTask={onOpenTask}
           />
         ) : null}
       </div>
@@ -158,9 +161,11 @@ export function ClusterListPage({
 function ClusterListTable({
   clusters,
   onOpenDetail,
+  onOpenTask,
 }: {
   clusters: ClusterListItemResponse[];
   onOpenDetail: (clusterId: string) => void;
+  onOpenTask?: (taskId: string) => void;
 }) {
   return (
     <div className="table-scroll">
@@ -199,7 +204,10 @@ function ClusterListTable({
                 <StatusBadge value={mapMonitoringStatus(cluster.monitoring.status)} />
               </td>
               <td>
-                <LastOperation operation={cluster.lastOperation} />
+                <LastOperation
+                  onOpenTask={onOpenTask}
+                  operation={cluster.lastOperation}
+                />
               </td>
               <td className="mono">{cluster.createdAt}</td>
               <td>
@@ -220,8 +228,10 @@ function ClusterListTable({
 }
 
 export function LastOperation({
+  onOpenTask,
   operation,
 }: {
+  onOpenTask?: (taskId: string) => void;
   operation: ClusterListItemResponse['lastOperation'];
 }) {
   if (operation === null) {
@@ -232,7 +242,17 @@ export function LastOperation({
     <span className="stacked-cell">
       <span className="mono">{operation.type}</span>
       <StatusBadge value={mapLastOperationStatus(operation.status)} />
-      <span className="subtle mono">{displayText(operation.taskId)}</span>
+      {onOpenTask !== undefined ? (
+        <button
+          className="link-button mono"
+          onClick={() => onOpenTask(operation.taskId)}
+          type="button"
+        >
+          查看任务 {displayText(operation.taskId)}
+        </button>
+      ) : (
+        <span className="subtle mono">{displayText(operation.taskId)}</span>
+      )}
       <span className="subtle mono">{operation.createdAt}</span>
     </span>
   );

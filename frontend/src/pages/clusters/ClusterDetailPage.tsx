@@ -35,12 +35,14 @@ interface ClusterDetailPageProps {
   activeTab: ClusterDetailTab;
   onTabChange: (tab: ClusterDetailTab) => void;
   onBack: () => void;
+  onOpenTask?: (taskId: string) => void;
 }
 
 export function ClusterDetailPage({
   clusterId,
   activeTab,
   onBack,
+  onOpenTask,
   onTabChange,
 }: ClusterDetailPageProps) {
   const [detailState, setDetailState] = useState<DetailState>({ status: 'loading' });
@@ -132,7 +134,12 @@ export function ClusterDetailPage({
         <SummaryItem label="ClickHouse 版本" value={detail.version} mono />
         <SummaryItem
           label="最近任务"
-          value={<LastOperation operation={detail.lastOperation} />}
+          value={
+            <LastOperation
+              onOpenTask={onOpenTask}
+              operation={detail.lastOperation}
+            />
+          }
         />
       </div>
 

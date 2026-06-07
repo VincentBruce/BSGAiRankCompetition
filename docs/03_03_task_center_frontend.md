@@ -1,7 +1,7 @@
 # PHASE 03.03 SPEC - 任务中心前端
 
-- Version: `v1.0`
-- Status: `confirmed`
+- Version: `v1.1`
+- Status: `implemented`
 - Depends on:
   - `docs/02_02_task_runtime_foundation.md`
   - `docs/03_01_frontend_contract_foundation.md`
@@ -12,6 +12,7 @@
   - `v0.1` (2026-06-07, draft): 初版草案；定义任务中心列表、任务详情、步骤展示、详情轮询与集群最近任务跳转入口。
   - `v0.2` (2026-06-07, draft): 收紧 step.result 递归脱敏、脱敏 token 一致性与未来枚举值防御式展示口径。
   - `v1.0` (2026-06-07, confirmed): 确认 03.03 可进入实现；范围锁定为任务中心只读前端、active task 详情轮询与集群最近任务跳转入口。
+  - `v1.1` (2026-06-07, implemented): 完成任务中心只读前端纵切；接入任务列表与详情 API、任务展示映射、active task 详情轮询、集群最近任务跳转、step.result 递归脱敏与 task params 不展示测试，并通过前后端默认门禁。
 
 ## 1. Purpose
 

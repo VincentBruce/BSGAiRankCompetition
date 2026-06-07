@@ -31,6 +31,6 @@ describe('App', () => {
     expect(
       screen.getByRole('heading', { name: 'ClickHouse 集群' }),
     ).toBeInTheDocument();
-    expect(screen.getByText('集群只读前端')).toBeInTheDocument();
+    expect(screen.getByText('ClickHouse 运维控制台')).toBeInTheDocument();
   });
 });
