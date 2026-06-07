@@ -161,32 +161,32 @@ export function CreateClusterPage({
             <ReadOnlyField label="Keeper 副本数" name="keeperReplicas" value="3" />
             <TextField
               error={errors.clickHouseCpu}
-              label="ClickHouse CPU"
+              label="ClickHouse CPU (m)"
               name="clickHouseCpu"
               onChange={(clickHouseCpu) =>
                 setValues((current) => ({ ...current, clickHouseCpu }))
               }
-              placeholder="4"
+              placeholder="250"
               value={values.clickHouseCpu}
             />
             <TextField
               error={errors.clickHouseMemory}
-              label="ClickHouse Memory"
+              label="ClickHouse Memory (Gi)"
               name="clickHouseMemory"
               onChange={(clickHouseMemory) =>
                 setValues((current) => ({ ...current, clickHouseMemory }))
               }
-              placeholder="16Gi"
+              placeholder="1"
               value={values.clickHouseMemory}
             />
             <TextField
               error={errors.clickHouseDiskSize}
-              label="ClickHouse 数据盘大小"
+              label="ClickHouse 数据盘大小 (Gi)"
               name="clickHouseDiskSize"
               onChange={(clickHouseDiskSize) =>
                 setValues((current) => ({ ...current, clickHouseDiskSize }))
               }
-              placeholder="500Gi"
+              placeholder="1"
               value={values.clickHouseDiskSize}
             />
             <TextField

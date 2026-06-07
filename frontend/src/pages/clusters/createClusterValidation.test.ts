@@ -20,6 +20,16 @@ type ValidationModule = {
   validateCreateClusterForm: (
     values: CreateClusterFormValues,
   ) => ValidationResult;
+  toCreateClusterRequest: (values: CreateClusterFormValues) => {
+    name: string;
+    namespace: string;
+    clickHouseReplicas: 2 | 3;
+    clickHouseCpu: string;
+    clickHouseMemory: string;
+    clickHouseDiskSize: string;
+    storageClass?: string;
+    monitoringEnabled: boolean;
+  };
 };
 
 async function loadValidation(): Promise<ValidationModule> {
@@ -37,9 +47,9 @@ function validValues(
     name: 'ch-audit-lake',
     namespace: 'audit-prod',
     clickHouseReplicas: 2,
-    clickHouseCpu: '4',
-    clickHouseMemory: '16Gi',
-    clickHouseDiskSize: '500Gi',
+    clickHouseCpu: '250',
+    clickHouseMemory: '1',
+    clickHouseDiskSize: '1',
     storageClass: '',
     monitoringEnabled: true,
     ...overrides,
@@ -118,5 +128,48 @@ describe('create cluster form validation', () => {
       validateCreateClusterForm(validValues({ storageClass: ' ' })).errors
         .storageClass,
     ).toBeUndefined();
+  });
+
+  it('accepts only positive integer resource values without unit suffixes', async () => {
+    const { validateCreateClusterForm } = await loadValidation();
+
+    expect(validateCreateClusterForm(validValues({ clickHouseCpu: '250' })).errors.clickHouseCpu).toBeUndefined();
+    expect(validateCreateClusterForm(validValues({ clickHouseMemory: '1' })).errors.clickHouseMemory).toBeUndefined();
+    expect(validateCreateClusterForm(validValues({ clickHouseDiskSize: '1' })).errors.clickHouseDiskSize).toBeUndefined();
+
+    for (const invalidValue of ['0', '-1', '0.5', '250m']) {
+      expect(
+        validateCreateClusterForm(validValues({ clickHouseCpu: invalidValue })).errors
+          .clickHouseCpu,
+      ).toBeDefined();
+    }
+    for (const invalidValue of ['0', '-1', '1.5', '1Gi']) {
+      expect(
+        validateCreateClusterForm(validValues({ clickHouseMemory: invalidValue }))
+          .errors.clickHouseMemory,
+      ).toBeDefined();
+      expect(
+        validateCreateClusterForm(validValues({ clickHouseDiskSize: invalidValue }))
+          .errors.clickHouseDiskSize,
+      ).toBeDefined();
+    }
+  });
+
+  it('converts resource numeric inputs to Kubernetes quantities for the backend request', async () => {
+    const { toCreateClusterRequest } = await loadValidation();
+
+    expect(
+      toCreateClusterRequest(
+        validValues({
+          clickHouseCpu: ' 250 ',
+          clickHouseMemory: ' 1 ',
+          clickHouseDiskSize: ' 1 ',
+        }),
+      ),
+    ).toMatchObject({
+      clickHouseCpu: '250m',
+      clickHouseMemory: '1Gi',
+      clickHouseDiskSize: '1Gi',
+    });
   });
 });

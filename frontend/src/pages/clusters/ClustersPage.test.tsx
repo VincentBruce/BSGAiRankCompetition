@@ -785,6 +785,9 @@ describe('ClustersPage', () => {
     expect(screen.getByLabelText('ClickHouse 版本')).toHaveAttribute('readonly');
     expect(screen.getByLabelText('Keeper 副本数')).toHaveValue('3');
     expect(screen.getByLabelText('Keeper 副本数')).toHaveAttribute('readonly');
+    expect(screen.getByLabelText('ClickHouse CPU (m)')).toBeInTheDocument();
+    expect(screen.getByLabelText('ClickHouse Memory (Gi)')).toBeInTheDocument();
+    expect(screen.getByLabelText('ClickHouse 数据盘大小 (Gi)')).toBeInTheDocument();
     expect(screen.getByLabelText('是否启用 Prometheus 采集')).toBeChecked();
   });
 
@@ -800,7 +803,7 @@ describe('ClustersPage', () => {
     expect(screen.getByText('所属环境不能为空')).toBeInTheDocument();
     expect(screen.getByText('ClickHouse CPU 不能为空')).toBeInTheDocument();
     expect(screen.getByText('ClickHouse Memory 不能为空')).toBeInTheDocument();
-    expect(screen.getByText('ClickHouse 数据盘大小不能为空')).toBeInTheDocument();
+    expect(screen.getByText('ClickHouse 数据盘大小 不能为空')).toBeInTheDocument();
   });
 
   it('disables submit and back actions while create submit is pending', async () => {
@@ -864,9 +867,9 @@ describe('ClustersPage', () => {
       name: 'ch-audit-lake',
       namespace: 'audit-prod',
       clickHouseReplicas: 2,
-      clickHouseCpu: '4',
-      clickHouseMemory: '16Gi',
-      clickHouseDiskSize: '500Gi',
+      clickHouseCpu: '250m',
+      clickHouseMemory: '1Gi',
+      clickHouseDiskSize: '1Gi',
       storageClass: 'fast-ssd-retain',
       monitoringEnabled: false,
     });
@@ -2130,14 +2133,14 @@ function fillValidCreateForm(
   fireEvent.change(screen.getByLabelText('所属环境'), {
     target: { value: overrides.namespace ?? 'audit-prod' },
   });
-  fireEvent.change(screen.getByLabelText('ClickHouse CPU'), {
-    target: { value: overrides.clickHouseCpu ?? '4' },
+  fireEvent.change(screen.getByLabelText('ClickHouse CPU (m)'), {
+    target: { value: overrides.clickHouseCpu ?? '250' },
   });
-  fireEvent.change(screen.getByLabelText('ClickHouse Memory'), {
-    target: { value: overrides.clickHouseMemory ?? '16Gi' },
+  fireEvent.change(screen.getByLabelText('ClickHouse Memory (Gi)'), {
+    target: { value: overrides.clickHouseMemory ?? '1' },
   });
-  fireEvent.change(screen.getByLabelText('ClickHouse 数据盘大小'), {
-    target: { value: overrides.clickHouseDiskSize ?? '500Gi' },
+  fireEvent.change(screen.getByLabelText('ClickHouse 数据盘大小 (Gi)'), {
+    target: { value: overrides.clickHouseDiskSize ?? '1' },
   });
   fireEvent.change(screen.getByLabelText('StorageClass'), {
     target: { value: overrides.storageClass ?? '' },

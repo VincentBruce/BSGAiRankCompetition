@@ -1,6 +1,6 @@
 # PHASE 03.04 SPEC - 创建集群前端
 
-- Version: `v1.0`
+- Version: `v1.1`
 - Status: `implemented`
 - Depends on:
   - `docs/02_04_b_cluster_create_execution_contract.md`
@@ -14,6 +14,7 @@
   - `v0.2` (2026-06-07, draft): 收紧 create blocker 渲染归属、共享错误组件边界与创建错误码测试口径。
   - `v0.3` (2026-06-07, confirmed): 确认创建集群前端阶段边界，可进入实现。
   - `v1.0` (2026-06-07, implemented): 完成创建集群前端纵切；接入 `POST /api/clusters`、创建表单校验、提交中保护、创建错误与 residual blocker 展示、成功后任务详情跳转，并通过前后端默认门禁。
+  - `v1.1` (2026-06-07, implemented): 修正并实现 CPU / Memory / Disk 单位契约；用户只输入数值，前端显示固定单位并转换为后端 Kubernetes quantity。
 
 ## 1. Purpose
 
@@ -125,7 +126,10 @@ Defaults:
 
 Rules:
 
-- CPU / Memory / Disk 可以提供 placeholder 示例，但不得把示例当成已填值。
+- CPU / Memory / Disk 不得要求用户手工输入单位后缀。
+- CPU 输入框必须展示固定单位 `m`，用户只输入 millicores 数值。
+- Memory 输入框必须展示固定单位 `Gi`，用户只输入 Gi 数值。
+- Disk 输入框必须展示固定单位 `Gi`，用户只输入 Gi 数值。
 - StorageClass 为空表示使用默认 StorageClass。
 - 不从 prototype 反推额外字段。
 
@@ -179,6 +183,10 @@ Rules:
 - Request 不包含 manifest。
 - Request 不包含 labels / annotations override。
 - 文本字段提交前必须 trim。
+- `clickHouseCpu` 必须由 CPU 数值拼接 `m` 后提交，例如用户输入 `250`，请求发送 `250m`。
+- `clickHouseMemory` 必须由 Memory 数值拼接 `Gi` 后提交，例如用户输入 `1`，请求发送 `1Gi`。
+- `clickHouseDiskSize` 必须由 Disk 数值拼接 `Gi` 后提交，例如用户输入 `1`，请求发送 `1Gi`。
+- 请求体不得发送裸数字形式的 CPU / Memory / Disk。
 - `storageClass` trim 后为空时不发送该字段。
 - `monitoringEnabled` 必须发送显式 boolean。
 
@@ -246,7 +254,15 @@ Fields:
 Rules:
 
 - required。
-- trim 后非空。
+- 输入框展示固定单位，用户只填写数值部分。
+- `clickHouseCpu` UI label 必须体现单位 `m`，例如 `ClickHouse CPU (m)`。
+- `clickHouseMemory` UI label 必须体现单位 `Gi`，例如 `ClickHouse Memory (Gi)`。
+- `clickHouseDiskSize` UI label 必须体现单位 `Gi`，例如 `ClickHouse 数据盘大小 (Gi)`。
+- 数值 trim 后非空。
+- 数值必须为正整数。
+- `0`、负数、小数、非数字字符串均为前端校验失败。
+- 用户输入带单位后缀时为前端校验失败；单位由 UI 固定展示，不由用户填写。
+- 提交前转换为后端 quantity：CPU `${value}m`，Memory `${value}Gi`，Disk `${value}Gi`。
 - 前端不实现完整 Kubernetes quantity parser。
 - 后端仍是 Kubernetes quantity 合法性的最终裁决。
 - 后端返回 `400 / -400001` 时按 API error 展示。
@@ -393,6 +409,11 @@ Rules:
 - JSON body 字段与 §4.2 一致。
 - `Content-Type: application/json`。
 - trim 文本字段。
+- CPU / Memory / Disk 由 UI 数值转换为带单位 quantity。
+- CPU 输入 `250` 时请求发送 `clickHouseCpu: "250m"`。
+- Memory 输入 `1` 时请求发送 `clickHouseMemory: "1Gi"`。
+- Disk 输入 `1` 时请求发送 `clickHouseDiskSize: "1Gi"`。
+- request 不发送裸数字形式的 CPU / Memory / Disk。
 - storageClass 为空时不发送。
 - monitoringEnabled 显式发送 true / false。
 - request 不包含 clusterId / clickHouseVersion / keeperReplicas / password / manifest。
@@ -411,6 +432,9 @@ Rules:
 - namespace DNS-1123 失败样例。
 - clickHouseReplicas 只能为 2 或 3。
 - CPU / Memory / Disk trim 后为空失败。
+- CPU / Memory / Disk 非正整数失败。
+- CPU / Memory / Disk 小数失败。
+- CPU / Memory / Disk 带单位后缀失败。
 - StorageClass 为空不报错。
 
 ### 8.3 Create Page Tests
@@ -422,6 +446,7 @@ Rules:
 - 默认显示 ClickHouse version `26.3.9.8`。
 - 默认 Keeper replicas `3` 且只读。
 - 默认 monitoring enabled。
+- CPU / Memory / Disk 字段显示固定单位，不要求用户手工输入单位后缀。
 - 前端校验失败不调用 API。
 - 提交中禁用 submit。
 - 提交中禁用返回列表入口。
@@ -508,3 +533,5 @@ Rules:
 03.04 只交付创建集群前端纵切。
 
 它接入 02.04 的 `POST /api/clusters`；它不新增后端能力、不实现独立任务进度组件、不展示密码或底层 manifest、不引入新依赖。它的价值是让集群列表具备第一个真实写操作入口，并把长耗时进度交给 03.03 任务详情承接。
+
+`v1.1` 是验收期发现的后置规格修正：CPU / Memory / Disk 单位由 UI 固定呈现并由前端转换为后端 quantity；当前实现已按本规格补齐单位展示、数值校验与请求转换。

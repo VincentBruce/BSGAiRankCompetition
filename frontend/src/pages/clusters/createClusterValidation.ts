@@ -21,6 +21,7 @@ export type CreateClusterValidationResult = {
 };
 
 const dns1123LabelPattern = /^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/u;
+const positiveIntegerPattern = /^[1-9][0-9]*$/u;
 
 export function validateCreateClusterForm(
   values: CreateClusterFormValues,
@@ -33,17 +34,24 @@ export function validateCreateClusterForm(
     errors.clickHouseReplicas = 'ClickHouse 副本数只能为 2 或 3';
   }
 
-  if (values.clickHouseCpu.trim().length === 0) {
-    errors.clickHouseCpu = 'ClickHouse CPU 不能为空';
-  }
-
-  if (values.clickHouseMemory.trim().length === 0) {
-    errors.clickHouseMemory = 'ClickHouse Memory 不能为空';
-  }
-
-  if (values.clickHouseDiskSize.trim().length === 0) {
-    errors.clickHouseDiskSize = 'ClickHouse 数据盘大小不能为空';
-  }
+  validatePositiveInteger(
+    values.clickHouseCpu,
+    'ClickHouse CPU',
+    'clickHouseCpu',
+    errors,
+  );
+  validatePositiveInteger(
+    values.clickHouseMemory,
+    'ClickHouse Memory',
+    'clickHouseMemory',
+    errors,
+  );
+  validatePositiveInteger(
+    values.clickHouseDiskSize,
+    'ClickHouse 数据盘大小',
+    'clickHouseDiskSize',
+    errors,
+  );
 
   return {
     isValid: Object.keys(errors).length === 0,
@@ -59,9 +67,9 @@ export function toCreateClusterRequest(
     name: values.name.trim(),
     namespace: values.namespace.trim(),
     clickHouseReplicas: values.clickHouseReplicas === 3 ? 3 : 2,
-    clickHouseCpu: values.clickHouseCpu.trim(),
-    clickHouseMemory: values.clickHouseMemory.trim(),
-    clickHouseDiskSize: values.clickHouseDiskSize.trim(),
+    clickHouseCpu: `${values.clickHouseCpu.trim()}m`,
+    clickHouseMemory: `${values.clickHouseMemory.trim()}Gi`,
+    clickHouseDiskSize: `${values.clickHouseDiskSize.trim()}Gi`,
     monitoringEnabled: values.monitoringEnabled,
   };
 
@@ -70,6 +78,24 @@ export function toCreateClusterRequest(
   }
 
   return request;
+}
+
+function validatePositiveInteger(
+  value: string,
+  label: string,
+  field: 'clickHouseCpu' | 'clickHouseMemory' | 'clickHouseDiskSize',
+  errors: CreateClusterValidationErrors,
+) {
+  const normalized = value.trim();
+
+  if (normalized.length === 0) {
+    errors[field] = `${label} 不能为空`;
+    return;
+  }
+
+  if (!positiveIntegerPattern.test(normalized)) {
+    errors[field] = `${label} 必须填写正整数，单位由系统固定`;
+  }
 }
 
 function validateDnsLabel(
