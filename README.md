@@ -57,6 +57,13 @@ bun run test
 bun run build
 ```
 
+## Known Limits / Future Work
+
+- Health diagnosis covers the MVP checks; future work can extend deeper network, `system.clusters` topology, temporary table read/write, PVC / Service, restart count, and warning event checks.
+- Rolling restart and scale-up are task-driven; post-operation diagnosis can be further automated.
+- Scale-up currently focuses on the validated `2 -> 3` replica path; runtime configuration reload can be strengthened for broader environments.
+- Environment preflight can be expanded, such as StorageClass availability and optional PodMonitor readiness.
+
 ## Project References
 
 - Agent rules: `AGENTS.md`
