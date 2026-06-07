@@ -1,7 +1,7 @@
 # PHASE 03.10 SPEC - 扩容前端
 
-- Version: `v1.0`
-- Status: `confirmed`
+- Version: `v1.1`
+- Status: `implemented`
 - Depends on:
   - `docs/02_11_scale_up_backend.md`
   - `docs/03_01_frontend_contract_foundation.md`
@@ -11,6 +11,7 @@
   - `docs/design/FrontendDesign.md`
   - `docs/design/opendesign/prototype.html`
 - Changelog:
+  - `v1.1` (2026-06-07, implemented): 完成扩容前端纵切；新增 scale-up API client、展示映射、operations Tab 扩容卡片、确认弹窗、成功跳转任务详情、双操作状态隔离与敏感文本回归测试，并通过前端门禁验证。
   - `v1.0` (2026-06-07, confirmed): 确认扩容前端阶段规格；锁定 operations Tab 扩容卡片、`2 -> 3` 提交边界、确认弹窗、成功跳转任务详情、双操作状态隔离、错误展示与安全测试要求，可进入实现。
   - `v0.2` (2026-06-07, draft): 收紧 operations Tab 双操作状态隔离测试、response 字段渲染边界、禁用原因求值顺序、样式复用与错误展示复用口径。
   - `v0.1` (2026-06-07, draft): 初版草案；定义扩容前端 contract、operations Tab 扩展、scale-up submit API、扩容确认弹窗、成功跳转任务详情、错误展示与测试要求。

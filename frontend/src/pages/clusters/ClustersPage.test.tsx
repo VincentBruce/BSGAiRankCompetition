@@ -7,6 +7,7 @@ import * as credentialApiModule from '../../api/credentialApi';
 import * as diagnosisApiModule from '../../api/diagnosisApi';
 import * as monitoringApiModule from '../../api/monitoringApi';
 import * as rollingRestartApiModule from '../../api/rollingRestartApi';
+import * as scaleUpApiModule from '../../api/scaleUpApi';
 import {
   createCluster,
   deleteCluster,
@@ -29,6 +30,7 @@ import {
   getMonitoringSummary,
 } from '../../api/monitoringApi';
 import { submitRollingRestart } from '../../api/rollingRestartApi';
+import { submitScaleUp } from '../../api/scaleUpApi';
 import type {
   ClusterDetailResponse,
   ClusterEventsResponse,
@@ -67,6 +69,10 @@ vi.mock('../../api/credentialApi', () => ({
 
 vi.mock('../../api/rollingRestartApi', () => ({
   submitRollingRestart: vi.fn(),
+}));
+
+vi.mock('../../api/scaleUpApi', () => ({
+  submitScaleUp: vi.fn(),
 }));
 
 const mockedListClusters = vi.mocked(listClusters);
@@ -113,6 +119,11 @@ const mockedSubmitRollingRestart = vi.mocked(
   (rollingRestartApiModule as {
     submitRollingRestart: typeof submitRollingRestart;
   }).submitRollingRestart,
+);
+const mockedSubmitScaleUp = vi.mocked(
+  (scaleUpApiModule as {
+    submitScaleUp: typeof submitScaleUp;
+  }).submitScaleUp,
 );
 
 function envelope<T>(returnMessage: T) {
@@ -476,6 +487,16 @@ describe('ClustersPage', () => {
         type: 'ROLLING_RESTART',
         taskStatus: 'PENDING',
         unitCount: 2,
+      }),
+    );
+    mockedSubmitScaleUp.mockResolvedValue(
+      envelope({
+        clusterId: 'cluster-1',
+        taskId: 'task-scale-up-1',
+        type: 'SCALE_OUT',
+        taskStatus: 'PENDING',
+        fromReplicas: 2,
+        targetReplicas: 3,
       }),
     );
     mockedGetCredential.mockResolvedValue(
@@ -1516,7 +1537,7 @@ describe('ClustersPage', () => {
     expect(screen.getAllByText('420 m').length).toBeGreaterThan(0);
   });
 
-  it('renders operations tab with only rolling restart operation and plan preview', async () => {
+  it('renders operations tab with rolling restart and scale-up operation cards in order', async () => {
     render(<ClustersPage onOpenTask={vi.fn()} />);
     await screen.findByText('ch-prod-olap');
     fireEvent.click(screen.getByRole('button', { name: '查看详情' }));
@@ -1524,6 +1545,9 @@ describe('ClustersPage', () => {
 
     fireEvent.click(screen.getByRole('tab', { name: '运维操作' }));
 
+    expect(
+      screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent),
+    ).toEqual(['滚动重启', '扩容到 3 副本']);
     expect(
       screen.getByRole('heading', { name: '滚动重启' }),
     ).toBeInTheDocument();
@@ -1533,15 +1557,33 @@ describe('ClustersPage', () => {
     expect(
       screen.getByText('当前 Unit 就绪并通过 SQL 验证后才进入下一个 Unit'),
     ).toBeInTheDocument();
-    expect(screen.getByText('进度在任务详情中查看')).toBeInTheDocument();
+    expect(screen.getAllByText('进度在任务详情中查看')).toHaveLength(2);
     expect(
       screen.getByText('Unit 0: 删除 Pod -> 等待 Unit Ready -> SQL 验证'),
     ).toBeInTheDocument();
     expect(
       screen.getByText('Unit 1: 删除 Pod -> 等待 Unit Ready -> SQL 验证'),
     ).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /扩容/u })).not.toBeInTheDocument();
-    expect(screen.queryByText(/2\s*(→|->)\s*3/u)).not.toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { name: '扩容到 3 副本' }),
+    ).toBeInTheDocument();
+    expect(screen.getByText('只支持 ClickHouse 2 -> 3 副本扩容')).toBeInTheDocument();
+    expect(
+      screen.getByText('Keeper 固定 3 副本，不在本操作中扩容'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('扩容任务会执行扩容前检查')).toBeInTheDocument();
+    expect(
+      screen.getByText('扩容任务会写入 sentinel 数据并在新副本验证追平'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('扩容任务会执行扩容后检查')).toBeInTheDocument();
+    expect(screen.getByText('当前 ClickHouse 副本: 2')).toBeInTheDocument();
+    expect(screen.getByText('目标 ClickHouse 副本: 3')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        '流程: 扩容前检查 -> 写入 sentinel -> 提交 UnitSet 扩容 -> 等待 3 副本 Ready -> 验证新副本数据追平 -> 扩容后检查',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: /副本/u })).not.toBeInTheDocument();
     expect(screen.queryByText(/任务进度|当前步骤|step 状态/iu)).not.toBeInTheDocument();
   });
 
@@ -1586,6 +1628,197 @@ describe('ClustersPage', () => {
     expect(screen.queryByText('RUNNING')).not.toBeInTheDocument();
   });
 
+  it('submits scale-up for RUNNING clusters with 2 replicas and opens task detail', async () => {
+    const onOpenTask = vi.fn();
+    mockedSubmitScaleUp.mockResolvedValue(
+      envelope({
+        clusterId: 'cluster-1',
+        taskId: 'task-scale-existing-active',
+        type: 'SCALE_OUT',
+        taskStatus: 'RUNNING',
+        fromReplicas: 9,
+        targetReplicas: 10,
+      }),
+    );
+    render(<ClustersPage onOpenTask={onOpenTask} />);
+    await screen.findByText('ch-prod-olap');
+    fireEvent.click(screen.getByRole('button', { name: '查看详情' }));
+    await screen.findByRole('heading', { name: 'ch-prod-olap' });
+    fireEvent.click(screen.getByRole('tab', { name: '运维操作' }));
+
+    expect(screen.getByRole('button', { name: '提交扩容' })).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: '提交扩容' }));
+    expect(screen.getByRole('dialog')).toHaveTextContent('这是高风险运维操作');
+    expect(screen.getByRole('dialog')).toHaveTextContent(
+      '只支持 ClickHouse 2 -> 3 扩容',
+    );
+    expect(screen.getByRole('dialog')).toHaveTextContent(
+      '提交后控制面期望副本会变为 3',
+    );
+    expect(screen.getByRole('dialog')).toHaveTextContent(
+      '后续失败不会自动回滚到 2',
+    );
+    expect(screen.getByRole('dialog')).toHaveTextContent(
+      '扩容会执行前置检查、sentinel 验证和扩容后检查',
+    );
+    expect(screen.getByRole('dialog')).toHaveTextContent(
+      '提交后进入任务详情查看进度',
+    );
+    fireEvent.click(screen.getByRole('button', { name: '确认扩容并查看任务' }));
+
+    await waitFor(() =>
+      expect(mockedSubmitScaleUp).toHaveBeenCalledWith('cluster-1'),
+    );
+    await waitFor(() =>
+      expect(onOpenTask).toHaveBeenCalledWith('task-scale-existing-active'),
+    );
+    expect(screen.queryByText('RUNNING')).not.toBeInTheDocument();
+    expect(screen.queryByText('9')).not.toBeInTheDocument();
+    expect(screen.queryByText('10')).not.toBeInTheDocument();
+  });
+
+  it('disables scale-up when the cluster is not RUNNING', async () => {
+    mockedGetCluster.mockResolvedValue(
+      envelope(clusterDetail({ lifecyclePhase: 'CREATE_FAILED' })),
+    );
+    render(<ClustersPage onOpenTask={vi.fn()} />);
+    await screen.findByText('ch-prod-olap');
+    fireEvent.click(screen.getByRole('button', { name: '查看详情' }));
+    await screen.findByRole('heading', { name: 'ch-prod-olap' });
+    fireEvent.click(screen.getByRole('tab', { name: '运维操作' }));
+
+    expect(screen.getByRole('button', { name: '提交扩容' })).toBeDisabled();
+    expect(screen.getAllByText('集群未运行').length).toBeGreaterThan(0);
+    expect(mockedSubmitScaleUp).not.toHaveBeenCalled();
+  });
+
+  it('disables scale-up for clusters already at 3 replicas', async () => {
+    mockedGetCluster.mockResolvedValue(
+      envelope(
+        clusterDetail({
+          spec: {
+            ...clusterDetail().spec,
+            clickHouseReplicas: 3,
+          },
+        }),
+      ),
+    );
+    render(<ClustersPage onOpenTask={vi.fn()} />);
+    await screen.findByText('ch-prod-olap');
+    fireEvent.click(screen.getByRole('button', { name: '查看详情' }));
+    await screen.findByRole('heading', { name: 'ch-prod-olap' });
+    fireEvent.click(screen.getByRole('tab', { name: '运维操作' }));
+
+    expect(screen.getByText('当前 ClickHouse 副本: 3')).toBeInTheDocument();
+    expect(screen.getByText('目标 ClickHouse 副本: -')).toBeInTheDocument();
+    expect(screen.getByText('状态: 已是目标副本数')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '提交扩容' })).toBeDisabled();
+    expect(screen.getByText('已是 3 副本')).toBeInTheDocument();
+  });
+
+  it('disables scale-up when task handoff is unavailable', async () => {
+    render(<ClustersPage />);
+    await screen.findByText('ch-prod-olap');
+    fireEvent.click(screen.getByRole('button', { name: '查看详情' }));
+    await screen.findByRole('heading', { name: 'ch-prod-olap' });
+    fireEvent.click(screen.getByRole('tab', { name: '运维操作' }));
+
+    expect(screen.getByRole('button', { name: '提交扩容' })).toBeDisabled();
+    expect(screen.getAllByText('任务详情入口不可用').length).toBeGreaterThan(0);
+  });
+
+  it('renders dash scale-up plan and disables submit for unsupported replicas', async () => {
+    mockedGetCluster.mockResolvedValue(
+      envelope(
+        clusterDetail({
+          spec: {
+            ...clusterDetail().spec,
+            clickHouseReplicas: 4,
+          },
+        }),
+      ),
+    );
+    render(<ClustersPage onOpenTask={vi.fn()} />);
+    await screen.findByText('ch-prod-olap');
+    fireEvent.click(screen.getByRole('button', { name: '查看详情' }));
+    await screen.findByRole('heading', { name: 'ch-prod-olap' });
+    fireEvent.click(screen.getByRole('tab', { name: '运维操作' }));
+
+    const plan = screen.getByLabelText('扩容计划预览');
+    expect(within(plan).getByText('当前 ClickHouse 副本: -')).toBeInTheDocument();
+    expect(within(plan).getByText('目标 ClickHouse 副本: -')).toBeInTheDocument();
+    expect(within(plan).getByText('状态: -')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '提交扩容' })).toBeDisabled();
+    expect(screen.getByText('仅支持 2 -> 3 扩容')).toBeInTheDocument();
+  });
+
+  it('does not call scale-up API when confirmation is cancelled', async () => {
+    render(<ClustersPage onOpenTask={vi.fn()} />);
+    await screen.findByText('ch-prod-olap');
+    fireEvent.click(screen.getByRole('button', { name: '查看详情' }));
+    await screen.findByRole('heading', { name: 'ch-prod-olap' });
+    fireEvent.click(screen.getByRole('tab', { name: '运维操作' }));
+
+    fireEvent.click(screen.getByRole('button', { name: '提交扩容' }));
+    fireEvent.click(screen.getByRole('button', { name: '取消' }));
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(mockedSubmitScaleUp).not.toHaveBeenCalled();
+  });
+
+  it('keeps operations tab selected and shows sanitized scale-up submit errors', async () => {
+    mockedSubmitScaleUp.mockRejectedValue(
+      apiError({
+        returnCode: '-409108',
+        tid: 'tid-999-22222222222222222222222222222222',
+        message:
+          '当前集群状态不允许扩容 Exception stack select * from system.users jdbc:clickhouse://host password Secret kubeconfig token',
+        returnMessage: {
+          message:
+            '当前集群状态不允许扩容 Exception stack select * from system.users jdbc:clickhouse://host password Secret kubeconfig token',
+        },
+      }),
+    );
+    render(<ClustersPage onOpenTask={vi.fn()} />);
+    await screen.findByText('ch-prod-olap');
+    fireEvent.click(screen.getByRole('button', { name: '查看详情' }));
+    await screen.findByRole('heading', { name: 'ch-prod-olap' });
+    fireEvent.click(screen.getByRole('tab', { name: '运维操作' }));
+    fireEvent.click(screen.getByRole('button', { name: '提交扩容' }));
+    fireEvent.click(screen.getByRole('button', { name: '确认扩容并查看任务' }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('-409108');
+    expect(alert).toHaveTextContent('tid-999-22222222222222222222222222222222');
+    expect(alert).not.toHaveTextContent(
+      /Exception stack|select \*|jdbc:|password|Secret|kubeconfig|token/iu,
+    );
+    expect(
+      screen.getByRole('heading', { name: '滚动重启' }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: '运维操作' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+  });
+
+  it('disables duplicate scale-up confirmation while submit is in flight', async () => {
+    mockedSubmitScaleUp.mockReturnValue(new Promise(() => undefined));
+    render(<ClustersPage onOpenTask={vi.fn()} />);
+    await screen.findByText('ch-prod-olap');
+    fireEvent.click(screen.getByRole('button', { name: '查看详情' }));
+    await screen.findByRole('heading', { name: 'ch-prod-olap' });
+    fireEvent.click(screen.getByRole('tab', { name: '运维操作' }));
+
+    fireEvent.click(screen.getByRole('button', { name: '提交扩容' }));
+    fireEvent.click(screen.getByRole('button', { name: '确认扩容并查看任务' }));
+    fireEvent.click(screen.getByRole('button', { name: '确认扩容并查看任务' }));
+
+    expect(screen.getByRole('button', { name: '确认扩容并查看任务' }))
+      .toBeDisabled();
+    expect(mockedSubmitScaleUp).toHaveBeenCalledTimes(1);
+  });
+
   it('disables rolling restart when the cluster is not RUNNING', async () => {
     mockedGetCluster.mockResolvedValue(
       envelope(clusterDetail({ lifecyclePhase: 'CREATE_FAILED' })),
@@ -1597,7 +1830,7 @@ describe('ClustersPage', () => {
     fireEvent.click(screen.getByRole('tab', { name: '运维操作' }));
 
     expect(screen.getByRole('button', { name: '启动滚动重启' })).toBeDisabled();
-    expect(screen.getByText('集群未运行')).toBeInTheDocument();
+    expect(screen.getAllByText('集群未运行').length).toBeGreaterThan(0);
     expect(mockedSubmitRollingRestart).not.toHaveBeenCalled();
   });
 
@@ -1609,7 +1842,7 @@ describe('ClustersPage', () => {
     fireEvent.click(screen.getByRole('tab', { name: '运维操作' }));
 
     expect(screen.getByRole('button', { name: '启动滚动重启' })).toBeDisabled();
-    expect(screen.getByText('任务详情入口不可用')).toBeInTheDocument();
+    expect(screen.getAllByText('任务详情入口不可用').length).toBeGreaterThan(0);
   });
 
   it('renders dash plan and disables submit for unsupported replicas', async () => {
@@ -1697,6 +1930,116 @@ describe('ClustersPage', () => {
     expect(screen.getByRole('button', { name: '确认启动并查看任务' }))
       .toBeDisabled();
     expect(mockedSubmitRollingRestart).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens scale-up confirmation without opening rolling restart confirmation', async () => {
+    render(<ClustersPage onOpenTask={vi.fn()} />);
+    await screen.findByText('ch-prod-olap');
+    fireEvent.click(screen.getByRole('button', { name: '查看详情' }));
+    await screen.findByRole('heading', { name: 'ch-prod-olap' });
+    fireEvent.click(screen.getByRole('tab', { name: '运维操作' }));
+
+    fireEvent.click(screen.getByRole('button', { name: '提交扩容' }));
+
+    expect(screen.getByRole('dialog')).toHaveAccessibleName('确认扩容');
+    expect(screen.queryByText('确认滚动重启')).not.toBeInTheDocument();
+  });
+
+  it('opens rolling restart confirmation without opening scale-up confirmation', async () => {
+    render(<ClustersPage onOpenTask={vi.fn()} />);
+    await screen.findByText('ch-prod-olap');
+    fireEvent.click(screen.getByRole('button', { name: '查看详情' }));
+    await screen.findByRole('heading', { name: 'ch-prod-olap' });
+    fireEvent.click(screen.getByRole('tab', { name: '运维操作' }));
+
+    fireEvent.click(screen.getByRole('button', { name: '启动滚动重启' }));
+
+    expect(screen.getByRole('dialog')).toHaveAccessibleName('确认滚动重启');
+    expect(screen.queryByText('确认扩容')).not.toBeInTheDocument();
+  });
+
+  it('keeps rolling restart error when scale-up fails later', async () => {
+    mockedSubmitRollingRestart.mockRejectedValue(
+      apiError({
+        returnCode: '-409107',
+        tid: 'tid-999-33333333333333333333333333333333',
+        message: '滚动重启请求未被接受',
+        returnMessage: { message: '滚动重启请求未被接受' },
+      }),
+    );
+    mockedSubmitScaleUp.mockRejectedValue(
+      apiError({
+        returnCode: '-409108',
+        tid: 'tid-999-44444444444444444444444444444444',
+        message: '扩容请求未被接受',
+        returnMessage: { message: '扩容请求未被接受' },
+      }),
+    );
+    render(<ClustersPage onOpenTask={vi.fn()} />);
+    await screen.findByText('ch-prod-olap');
+    fireEvent.click(screen.getByRole('button', { name: '查看详情' }));
+    await screen.findByRole('heading', { name: 'ch-prod-olap' });
+    fireEvent.click(screen.getByRole('tab', { name: '运维操作' }));
+
+    fireEvent.click(screen.getByRole('button', { name: '启动滚动重启' }));
+    fireEvent.click(screen.getByRole('button', { name: '确认启动并查看任务' }));
+    expect(await screen.findByText('滚动重启请求未被接受')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '提交扩容' }));
+    fireEvent.click(screen.getByRole('button', { name: '确认扩容并查看任务' }));
+
+    expect(await screen.findByText('扩容请求未被接受')).toBeInTheDocument();
+    expect(screen.getByText('滚动重启请求未被接受')).toBeInTheDocument();
+  });
+
+  it('keeps scale-up error when rolling restart fails later', async () => {
+    mockedSubmitScaleUp.mockRejectedValue(
+      apiError({
+        returnCode: '-409108',
+        tid: 'tid-999-55555555555555555555555555555555',
+        message: '扩容请求未被接受',
+        returnMessage: { message: '扩容请求未被接受' },
+      }),
+    );
+    mockedSubmitRollingRestart.mockRejectedValue(
+      apiError({
+        returnCode: '-409107',
+        tid: 'tid-999-66666666666666666666666666666666',
+        message: '滚动重启请求未被接受',
+        returnMessage: { message: '滚动重启请求未被接受' },
+      }),
+    );
+    render(<ClustersPage onOpenTask={vi.fn()} />);
+    await screen.findByText('ch-prod-olap');
+    fireEvent.click(screen.getByRole('button', { name: '查看详情' }));
+    await screen.findByRole('heading', { name: 'ch-prod-olap' });
+    fireEvent.click(screen.getByRole('tab', { name: '运维操作' }));
+
+    fireEvent.click(screen.getByRole('button', { name: '提交扩容' }));
+    fireEvent.click(screen.getByRole('button', { name: '确认扩容并查看任务' }));
+    expect(await screen.findByText('扩容请求未被接受')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '启动滚动重启' }));
+    fireEvent.click(screen.getByRole('button', { name: '确认启动并查看任务' }));
+
+    expect(await screen.findByText('滚动重启请求未被接受')).toBeInTheDocument();
+    expect(screen.getByText('扩容请求未被接受')).toBeInTheDocument();
+  });
+
+  it('keeps operation in-flight states local to each card', async () => {
+    mockedSubmitScaleUp.mockReturnValue(new Promise(() => undefined));
+    render(<ClustersPage onOpenTask={vi.fn()} />);
+    await screen.findByText('ch-prod-olap');
+    fireEvent.click(screen.getByRole('button', { name: '查看详情' }));
+    await screen.findByRole('heading', { name: 'ch-prod-olap' });
+    fireEvent.click(screen.getByRole('tab', { name: '运维操作' }));
+
+    fireEvent.click(screen.getByRole('button', { name: '提交扩容' }));
+    fireEvent.click(screen.getByRole('button', { name: '确认扩容并查看任务' }));
+
+    expect(screen.getByRole('button', { name: '确认扩容并查看任务' }))
+      .toBeDisabled();
+    expect(screen.getByRole('button', { name: '启动滚动重启' })).toBeEnabled();
   });
 
   it('loads credential tab only after opening it and passes task handoff', async () => {

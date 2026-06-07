@@ -3,11 +3,16 @@ import { useEffect, useRef, useState } from 'react';
 import type { ApiClientError } from '../../api/apiErrors';
 import { createNetworkError, isApiClientError } from '../../api/apiErrors';
 import { submitRollingRestart } from '../../api/rollingRestartApi';
+import { submitScaleUp } from '../../api/scaleUpApi';
 import { AppErrorBanner } from '../../components/AppErrorBanner';
 import {
   getRollingRestartPlanLines,
   getRollingRestartSubmitBlocker,
 } from './rollingRestartDisplay';
+import {
+  getScaleUpPlanPreview,
+  getScaleUpSubmitBlocker,
+} from './scaleUpDisplay';
 
 interface ClusterOperationsTabProps {
   clusterId: string;
@@ -23,9 +28,14 @@ export function ClusterOperationsTab({
   onOpenTask,
 }: ClusterOperationsTabProps) {
   const isMountedRef = useRef(true);
-  const [confirmOpen, setConfirmOpen] = useState(false);
-  const [submitError, setSubmitError] = useState<ApiClientError | null>(null);
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [rollingConfirmOpen, setRollingConfirmOpen] = useState(false);
+  const [rollingSubmitError, setRollingSubmitError] =
+    useState<ApiClientError | null>(null);
+  const [isRollingSubmitting, setIsRollingSubmitting] = useState(false);
+  const [scaleUpConfirmOpen, setScaleUpConfirmOpen] = useState(false);
+  const [scaleUpSubmitError, setScaleUpSubmitError] =
+    useState<ApiClientError | null>(null);
+  const [isScaleUpSubmitting, setIsScaleUpSubmitting] = useState(false);
 
   useEffect(() => {
     return () => {
@@ -33,36 +43,69 @@ export function ClusterOperationsTab({
     };
   }, []);
 
-  const submitBlocker = getRollingRestartSubmitBlocker({
+  const rollingSubmitBlocker = getRollingRestartSubmitBlocker({
     lifecyclePhase,
     clickHouseReplicas,
     hasTaskHandoff: onOpenTask !== undefined,
-    isSubmitting,
+    isSubmitting: isRollingSubmitting,
   });
-  const planLines = getRollingRestartPlanLines(clickHouseReplicas);
+  const rollingPlanLines = getRollingRestartPlanLines(clickHouseReplicas);
+  const scaleUpSubmitBlocker = getScaleUpSubmitBlocker({
+    lifecyclePhase,
+    clickHouseReplicas,
+    hasTaskHandoff: onOpenTask !== undefined,
+    isSubmitting: isScaleUpSubmitting,
+  });
+  const scaleUpPlanPreview = getScaleUpPlanPreview(clickHouseReplicas);
 
-  async function handleConfirmSubmit() {
-    if (submitBlocker !== null || onOpenTask === undefined) {
+  async function handleRollingConfirmSubmit() {
+    if (rollingSubmitBlocker !== null || onOpenTask === undefined) {
       return;
     }
 
-    setIsSubmitting(true);
-    setSubmitError(null);
+    setIsRollingSubmitting(true);
+    setRollingSubmitError(null);
 
     try {
       const result = await submitRollingRestart(clusterId);
       if (isMountedRef.current) {
-        setConfirmOpen(false);
+        setRollingConfirmOpen(false);
         onOpenTask(result.returnMessage.taskId);
       }
     } catch (error: unknown) {
       if (isMountedRef.current) {
-        setConfirmOpen(false);
-        setSubmitError(normalizeApiError(error));
+        setRollingConfirmOpen(false);
+        setRollingSubmitError(normalizeApiError(error));
       }
     } finally {
       if (isMountedRef.current) {
-        setIsSubmitting(false);
+        setIsRollingSubmitting(false);
+      }
+    }
+  }
+
+  async function handleScaleUpConfirmSubmit() {
+    if (scaleUpSubmitBlocker !== null || onOpenTask === undefined) {
+      return;
+    }
+
+    setIsScaleUpSubmitting(true);
+    setScaleUpSubmitError(null);
+
+    try {
+      const result = await submitScaleUp(clusterId);
+      if (isMountedRef.current) {
+        setScaleUpConfirmOpen(false);
+        onOpenTask(result.returnMessage.taskId);
+      }
+    } catch (error: unknown) {
+      if (isMountedRef.current) {
+        setScaleUpConfirmOpen(false);
+        setScaleUpSubmitError(normalizeApiError(error));
+      }
+    } finally {
+      if (isMountedRef.current) {
+        setIsScaleUpSubmitting(false);
       }
     }
   }
@@ -88,37 +131,97 @@ export function ClusterOperationsTab({
         <div className="operation-plan" aria-label="滚动重启计划预览">
           <strong>计划预览</strong>
           <ol>
-            {planLines.map((line) => (
+            {rollingPlanLines.map((line) => (
               <li key={line}>{line}</li>
             ))}
           </ol>
         </div>
 
-        {submitError !== null ? <AppErrorBanner error={submitError} /> : null}
+        {rollingSubmitError !== null ? (
+          <AppErrorBanner error={rollingSubmitError} />
+        ) : null}
 
         <div className="operation-actions">
           <button
             className="btn primary"
-            disabled={submitBlocker !== null}
+            disabled={rollingSubmitBlocker !== null}
             onClick={() => {
-              setSubmitError(null);
-              setConfirmOpen(true);
+              setRollingSubmitError(null);
+              setScaleUpConfirmOpen(false);
+              setRollingConfirmOpen(true);
             }}
             type="button"
           >
             启动滚动重启
           </button>
-          {submitBlocker !== null ? (
-            <span className="field-hint">{submitBlocker}</span>
+          {rollingSubmitBlocker !== null ? (
+            <span className="field-hint">{rollingSubmitBlocker}</span>
           ) : null}
         </div>
       </section>
 
-      {confirmOpen ? (
+      <section className="section-block operation-card">
+        <div className="section-head">
+          <div>
+            <p className="eyebrow">Operations</p>
+            <h2>扩容到 3 副本</h2>
+          </div>
+        </div>
+
+        <ul className="operation-facts" aria-label="扩容说明">
+          <li>只支持 ClickHouse 2 -&gt; 3 副本扩容</li>
+          <li>Keeper 固定 3 副本，不在本操作中扩容</li>
+          <li>扩容任务会执行扩容前检查</li>
+          <li>扩容任务会写入 sentinel 数据并在新副本验证追平</li>
+          <li>扩容任务会执行扩容后检查</li>
+          <li>进度在任务详情中查看</li>
+        </ul>
+
+        <div className="operation-plan" aria-label="扩容计划预览">
+          <strong>计划预览</strong>
+          <ol>
+            {scaleUpPlanPreview.map((line) => (
+              <li key={line}>{line}</li>
+            ))}
+          </ol>
+        </div>
+
+        {scaleUpSubmitError !== null ? (
+          <AppErrorBanner error={scaleUpSubmitError} />
+        ) : null}
+
+        <div className="operation-actions">
+          <button
+            className="btn primary"
+            disabled={scaleUpSubmitBlocker !== null}
+            onClick={() => {
+              setScaleUpSubmitError(null);
+              setRollingConfirmOpen(false);
+              setScaleUpConfirmOpen(true);
+            }}
+            type="button"
+          >
+            提交扩容
+          </button>
+          {scaleUpSubmitBlocker !== null ? (
+            <span className="field-hint">{scaleUpSubmitBlocker}</span>
+          ) : null}
+        </div>
+      </section>
+
+      {rollingConfirmOpen ? (
         <RollingRestartConfirmDialog
-          isSubmitting={isSubmitting}
-          onCancel={() => setConfirmOpen(false)}
-          onConfirm={handleConfirmSubmit}
+          isSubmitting={isRollingSubmitting}
+          onCancel={() => setRollingConfirmOpen(false)}
+          onConfirm={handleRollingConfirmSubmit}
+        />
+      ) : null}
+
+      {scaleUpConfirmOpen ? (
+        <ScaleUpConfirmDialog
+          isSubmitting={isScaleUpSubmitting}
+          onCancel={() => setScaleUpConfirmOpen(false)}
+          onConfirm={handleScaleUpConfirmSubmit}
         />
       ) : null}
     </div>
@@ -172,6 +275,61 @@ function RollingRestartConfirmDialog({
             type="button"
           >
             确认启动并查看任务
+          </button>
+        </div>
+      </section>
+    </div>
+  );
+}
+
+function ScaleUpConfirmDialog({
+  isSubmitting,
+  onCancel,
+  onConfirm,
+}: {
+  isSubmitting: boolean;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  return (
+    <div className="modal-backdrop">
+      <section
+        aria-labelledby="scale-up-confirm-title"
+        className="modal-card"
+        role="dialog"
+      >
+        <div className="modal-head">
+          <div>
+            <p className="eyebrow">Confirm Operation</p>
+            <h2 id="scale-up-confirm-title">确认扩容</h2>
+          </div>
+        </div>
+
+        <ul className="operation-risk-list">
+          <li>这是高风险运维操作。</li>
+          <li>只支持 ClickHouse 2 -&gt; 3 扩容。</li>
+          <li>提交后控制面期望副本会变为 3。</li>
+          <li>后续失败不会自动回滚到 2。</li>
+          <li>扩容会执行前置检查、sentinel 验证和扩容后检查。</li>
+          <li>提交后进入任务详情查看进度。</li>
+        </ul>
+
+        <div className="form-actions">
+          <button
+            className="btn"
+            disabled={isSubmitting}
+            onClick={onCancel}
+            type="button"
+          >
+            取消
+          </button>
+          <button
+            className="btn primary"
+            disabled={isSubmitting}
+            onClick={onConfirm}
+            type="button"
+          >
+            确认扩容并查看任务
           </button>
         </div>
       </section>
