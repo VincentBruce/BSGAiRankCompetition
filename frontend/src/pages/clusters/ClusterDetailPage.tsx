@@ -6,6 +6,7 @@ import { getCluster, getClusterEvents } from '../../api/clusterApi';
 import type {
   ClusterDetailResponse,
   ClusterEventsResponse,
+  DeleteClusterTarget,
 } from '../../api/clusterTypes';
 import { AppErrorBanner } from '../../components/AppErrorBanner';
 import { LastOperation, StatusBadge } from './ClusterListPage';
@@ -18,6 +19,10 @@ import {
   mapMonitoringStatus,
   mapReadinessStatus,
 } from './clusterDisplay';
+import {
+  getDeleteClusterActionLabel,
+  toDeleteTargetFromDetail,
+} from './clusterDeleteRules';
 
 type DetailState =
   | { status: 'loading' }
@@ -36,6 +41,7 @@ interface ClusterDetailPageProps {
   onTabChange: (tab: ClusterDetailTab) => void;
   onBack: () => void;
   onOpenTask?: (taskId: string) => void;
+  onRequestDelete?: (target: DeleteClusterTarget) => void;
 }
 
 export function ClusterDetailPage({
@@ -43,6 +49,7 @@ export function ClusterDetailPage({
   activeTab,
   onBack,
   onOpenTask,
+  onRequestDelete,
   onTabChange,
 }: ClusterDetailPageProps) {
   const [detailState, setDetailState] = useState<DetailState>({ status: 'loading' });
@@ -102,13 +109,25 @@ export function ClusterDetailPage({
   }
 
   const detail = detailState.data;
+  const deleteActionLabel = getDeleteClusterActionLabel(detail.lifecyclePhase);
 
   return (
     <section className="page-panel cluster-page" aria-label="集群详情页面">
       <div className="detail-head">
-        <button className="btn" onClick={onBack} type="button">
-          返回列表
-        </button>
+        <div className="detail-head-actions">
+          <button className="btn" onClick={onBack} type="button">
+            返回列表
+          </button>
+          {deleteActionLabel !== null && onRequestDelete !== undefined ? (
+            <button
+              className="btn danger-soft"
+              onClick={() => onRequestDelete(toDeleteTargetFromDetail(detail))}
+              type="button"
+            >
+              {deleteActionLabel}
+            </button>
+          ) : null}
+        </div>
         <div>
           <p className="eyebrow">Cluster Detail</p>
           <h1>{detail.name}</h1>

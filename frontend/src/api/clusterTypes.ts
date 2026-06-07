@@ -53,6 +53,22 @@ export type ClusterCreateResponse = {
   [key: string]: JsonValue;
 };
 
+export type ClusterDeleteResponse = {
+  clusterId: string;
+  taskId: string;
+  taskStatus: string;
+  [key: string]: JsonValue;
+};
+
+export type DeleteClusterTarget = {
+  id: string;
+  name: string;
+  namespace: string;
+  lifecyclePhase: string;
+  clickHouseReplicas: number;
+  keeperReplicas: number;
+};
+
 export type ClusterReadinessResponse = {
   status: ReadinessStatus | string;
   reasonCode: string | null;

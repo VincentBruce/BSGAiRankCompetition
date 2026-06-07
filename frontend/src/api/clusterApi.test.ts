@@ -4,6 +4,7 @@ import type { ApiClient } from './apiClient';
 import type { ApiEnvelope, JsonValue } from './apiEnvelope';
 import * as clusterApi from './clusterApi';
 import {
+  deleteCluster,
   getCluster,
   getClusterEvents,
   getClusterResources,
@@ -239,5 +240,41 @@ describe('cluster api contract', () => {
     expect(result.returnMessage.clusterId).toBe('cluster-1');
     expect(result.returnMessage.taskId).toBe('task-create-1');
     expect(result.returnMessage.taskStatus).toBe('PENDING');
+  });
+
+  it('deletes a cluster through an encoded DELETE request without body or content type', async () => {
+    const { client, request } = captureClient({
+      clusterId: 'cluster/with space',
+      taskId: 'task-delete-1',
+      taskStatus: 'RUNNING',
+    });
+
+    await deleteCluster('cluster/with space', client);
+
+    expect(request).toHaveBeenCalledWith(
+      '/api/clusters/cluster%2Fwith%20space',
+      expect.objectContaining({ method: 'DELETE' }),
+    );
+    const init = request.mock.calls[0]?.[1] as RequestInit;
+    expect(init.body).toBeUndefined();
+    expect(new Headers(init.headers).get('Content-Type')).toBeNull();
+  });
+
+  it('returns the backend delete response as the task handoff contract', async () => {
+    const { client } = captureClient({
+      clusterId: 'cluster-1',
+      taskId: 'task-delete-1',
+      taskStatus: 'PENDING',
+      extra: { accepted: true },
+    });
+
+    const result = await deleteCluster('cluster-1', client);
+
+    expect(result.returnMessage.clusterId).toBe('cluster-1');
+    expect(result.returnMessage.taskId).toBe('task-delete-1');
+    expect(result.returnMessage.taskStatus).toBe('PENDING');
+    expect(JSON.stringify(result.returnMessage)).not.toMatch(
+      /password|Secret data|manifest|task params/iu,
+    );
   });
 });

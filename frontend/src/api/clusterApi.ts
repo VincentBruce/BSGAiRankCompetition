@@ -3,6 +3,7 @@ import { defaultApiClient } from './apiClient';
 import type { ApiEnvelope } from './apiEnvelope';
 import type {
   ClusterCreateResponse,
+  ClusterDeleteResponse,
   ClusterDetailResponse,
   ClusterEventsResponse,
   ClusterListQuery,
@@ -87,6 +88,18 @@ export function createCluster(
     },
     body: JSON.stringify(body),
   });
+}
+
+export function deleteCluster(
+  clusterId: string,
+  client: ApiClient = defaultApiClient,
+): Promise<ApiEnvelope<ClusterDeleteResponse>> {
+  return client.request<ClusterDeleteResponse>(
+    `/api/clusters/${encodePathSegment(clusterId)}`,
+    {
+      method: 'DELETE',
+    },
+  );
 }
 
 function encodePathSegment(value: string): string {

@@ -385,6 +385,21 @@ button:focus-visible {
   font-weight: 800;
 }
 
+.btn.danger-soft {
+  color: #fecaca;
+  background: color-mix(in oklab, var(--danger), var(--surface-raised) 82%);
+  border-color: color-mix(in oklab, var(--danger), var(--border) 36%);
+}
+
+.btn.danger-soft:hover:not(:disabled) {
+  border-color: #fca5a5;
+}
+
+.btn.danger-action {
+  background: var(--danger);
+  border-color: var(--danger);
+}
+
 .link-button {
   display: inline;
   padding: 0;
@@ -438,6 +453,7 @@ button:focus-visible {
 .toolbar-actions,
 .pagination,
 .detail-head,
+.detail-head-actions,
 .section-head,
 .resource-card__head {
   display: flex;
@@ -517,6 +533,12 @@ tr:last-child td {
 .stacked-cell {
   display: grid;
   gap: 5px;
+}
+
+.action-cell {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 .state-text {
@@ -720,6 +742,92 @@ tr:last-child td {
   font-size: 16px;
 }
 
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  place-items: center;
+  padding: 18px;
+  background: rgba(0, 0, 0, 0.74);
+}
+
+.modal-card {
+  display: grid;
+  gap: 16px;
+  width: min(720px, 100%);
+  max-height: min(720px, calc(100vh - 36px));
+  padding: 18px;
+  overflow: auto;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.42);
+}
+
+.modal-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.modal-head h2 {
+  margin: 4px 0 0;
+  font-size: 22px;
+  line-height: 1.2;
+}
+
+.delete-summary {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+  margin: 0;
+}
+
+.delete-summary div,
+.risk-list article {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  padding: 12px;
+  background: var(--surface-raised);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.delete-summary dt,
+.delete-summary dd {
+  margin: 0;
+}
+
+.delete-summary dt {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.delete-summary dd {
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+
+.risk-list {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.risk-list strong {
+  color: #fecaca;
+}
+
+.risk-list p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
 .safe-json {
   min-width: 220px;
   max-width: 420px;
@@ -800,7 +908,9 @@ tr:last-child td {
 
   .placeholder-grid,
   .source-grid,
-  .form-grid--three {
+  .form-grid--three,
+  .delete-summary,
+  .risk-list {
     grid-template-columns: 1fr;
   }
 }
@@ -821,6 +931,12 @@ tr:last-child td {
 
   .page-head {
     flex-direction: column;
+  }
+
+  .modal-head,
+  .form-actions {
+    flex-direction: column;
+    align-items: stretch;
   }
 
   .page-head h1 {

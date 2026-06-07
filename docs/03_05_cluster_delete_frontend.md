@@ -1,7 +1,7 @@
 # PHASE 03.05 SPEC - 删除集群前端
 
-- Version: `v0.3`
-- Status: `confirmed`
+- Version: `v1.0`
+- Status: `implemented`
 - Depends on:
   - `docs/02_06_cluster_delete_backend.md`
   - `docs/03_01_frontend_contract_foundation.md`
@@ -14,6 +14,7 @@
   - `v0.1` (2026-06-07, draft): 初版草案；定义删除集群入口、强确认弹窗、DELETE 提交、错误展示与任务详情跳转。
   - `v0.2` (2026-06-07, draft): 收紧删除弹窗跨 list/detail 渲染、提交态归属、详情 target 派生与防御性错误码口径。
   - `v0.3` (2026-06-07, confirmed): 确认删除集群前端阶段边界，可进入实现。
+  - `v1.0` (2026-06-07, implemented): 完成删除集群前端纵切；接入 `DELETE /api/clusters/{clusterId}`、列表与详情删除入口、强确认弹窗、删除错误展示与任务详情跳转，并通过前后端默认门禁。
 
 ## 1. Purpose
 

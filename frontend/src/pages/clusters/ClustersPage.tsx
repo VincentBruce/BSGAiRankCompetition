@@ -2,15 +2,17 @@ import { useEffect, useState } from 'react';
 
 import type { ApiClientError } from '../../api/apiErrors';
 import { createNetworkError, isApiClientError } from '../../api/apiErrors';
-import { listClusters } from '../../api/clusterApi';
+import { deleteCluster, listClusters } from '../../api/clusterApi';
 import type {
   ClusterLifecyclePhaseFilter,
   ClusterListQuery,
   ClusterListResponse,
+  DeleteClusterTarget,
 } from '../../api/clusterTypes';
 import { ClusterDetailPage } from './ClusterDetailPage';
 import { ClusterListPage } from './ClusterListPage';
 import { CreateClusterPage } from './CreateClusterPage';
+import { DeleteClusterConfirmDialog } from './DeleteClusterConfirmDialog';
 
 export type ClusterView = 'list' | 'detail' | 'create';
 export type ClusterDetailTab = 'overview' | 'resources' | 'events';
@@ -37,6 +39,9 @@ export function ClustersPage({
   const [page, setPage] = useState(1);
   const [reloadKey, setReloadKey] = useState(0);
   const [listState, setListState] = useState<ListState>({ status: 'loading' });
+  const [deleteTarget, setDeleteTarget] = useState<DeleteClusterTarget | null>(
+    null,
+  );
 
   const query: ClusterListQuery = {
     keyword,
@@ -75,15 +80,41 @@ export function ClustersPage({
     };
   }, [keyword, page, phase, reloadKey, view]);
 
+  function handleRequestDelete(target: DeleteClusterTarget) {
+    setDeleteTarget((current) => current ?? target);
+  }
+
+  async function handleSubmitDelete(target: DeleteClusterTarget) {
+    const result = await deleteCluster(target.id);
+    onOpenTask?.(result.returnMessage.taskId);
+  }
+
+  const deleteDialog =
+    deleteTarget !== null &&
+    (view === 'detail' ||
+      (view === 'list' &&
+        listState.status === 'success' &&
+        listState.data.items.length > 0)) ? (
+      <DeleteClusterConfirmDialog
+        onClose={() => setDeleteTarget(null)}
+        onSubmit={handleSubmitDelete}
+        target={deleteTarget}
+      />
+    ) : null;
+
   if (view === 'detail' && clusterId !== null) {
     return (
-      <ClusterDetailPage
-        activeTab={activeTab}
-        clusterId={clusterId}
-        onBack={() => setView('list')}
-        onOpenTask={onOpenTask}
-        onTabChange={setActiveTab}
-      />
+      <>
+        <ClusterDetailPage
+          activeTab={activeTab}
+          clusterId={clusterId}
+          onBack={() => setView('list')}
+          onOpenTask={onOpenTask}
+          onRequestDelete={handleRequestDelete}
+          onTabChange={setActiveTab}
+        />
+        {deleteDialog}
+      </>
     );
   }
 
@@ -97,41 +128,45 @@ export function ClustersPage({
   }
 
   return (
-    <ClusterListPage
-      listState={listState}
-      onOpenCreate={() => setView('create')}
-      onOpenDetail={(nextClusterId) => {
-        setClusterId(nextClusterId);
-        setActiveTab('overview');
-        setView('detail');
-      }}
-      onOpenTask={onOpenTask}
-      onPageChange={(nextPage) => {
-        setListState({ status: 'loading' });
-        setPage(nextPage);
-        setReloadKey((current) => current + 1);
-      }}
-      onQuery={() => {
-        setListState({ status: 'loading' });
-        setKeyword(draftKeyword);
-        setPhase(draftPhase);
-        setPage(1);
-        setReloadKey((current) => current + 1);
-      }}
-      onReset={() => {
-        setListState({ status: 'loading' });
-        setDraftKeyword('');
-        setDraftPhase('');
-        setKeyword('');
-        setPhase('');
-        setPage(1);
-        setReloadKey((current) => current + 1);
-      }}
-      onUpdateDraftKeyword={setDraftKeyword}
-      onUpdateDraftPhase={setDraftPhase}
-      query={query}
-      queryDraft={{ keyword: draftKeyword, phase: draftPhase }}
-    />
+    <>
+      <ClusterListPage
+        listState={listState}
+        onOpenCreate={() => setView('create')}
+        onOpenDetail={(nextClusterId) => {
+          setClusterId(nextClusterId);
+          setActiveTab('overview');
+          setView('detail');
+        }}
+        onOpenTask={onOpenTask}
+        onPageChange={(nextPage) => {
+          setListState({ status: 'loading' });
+          setPage(nextPage);
+          setReloadKey((current) => current + 1);
+        }}
+        onQuery={() => {
+          setListState({ status: 'loading' });
+          setKeyword(draftKeyword);
+          setPhase(draftPhase);
+          setPage(1);
+          setReloadKey((current) => current + 1);
+        }}
+        onRequestDelete={handleRequestDelete}
+        onReset={() => {
+          setListState({ status: 'loading' });
+          setDraftKeyword('');
+          setDraftPhase('');
+          setKeyword('');
+          setPhase('');
+          setPage(1);
+          setReloadKey((current) => current + 1);
+        }}
+        onUpdateDraftKeyword={setDraftKeyword}
+        onUpdateDraftPhase={setDraftPhase}
+        query={query}
+        queryDraft={{ keyword: draftKeyword, phase: draftPhase }}
+      />
+      {deleteDialog}
+    </>
   );
 }
 

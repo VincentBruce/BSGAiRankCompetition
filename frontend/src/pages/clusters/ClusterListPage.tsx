@@ -7,6 +7,7 @@ import type {
   ClusterListItemResponse,
   ClusterListQuery,
   ClusterListResponse,
+  DeleteClusterTarget,
 } from '../../api/clusterTypes';
 import {
   displayText,
@@ -15,6 +16,10 @@ import {
   mapMonitoringStatus,
   mapReadinessStatus,
 } from './clusterDisplay';
+import {
+  getDeleteClusterActionLabel,
+  toDeleteTargetFromListItem,
+} from './clusterDeleteRules';
 
 type ListState =
   | { status: 'loading' }
@@ -36,6 +41,7 @@ interface ClusterListPageProps {
   onOpenCreate: () => void;
   onOpenDetail: (clusterId: string) => void;
   onOpenTask?: (taskId: string) => void;
+  onRequestDelete?: (target: DeleteClusterTarget) => void;
 }
 
 export function ClusterListPage({
@@ -48,6 +54,7 @@ export function ClusterListPage({
   onOpenCreate,
   onOpenDetail,
   onOpenTask,
+  onRequestDelete,
   onUpdateDraftKeyword,
   onUpdateDraftPhase,
 }: ClusterListPageProps) {
@@ -135,6 +142,7 @@ export function ClusterListPage({
             clusters={listState.data.items}
             onOpenDetail={onOpenDetail}
             onOpenTask={onOpenTask}
+            onRequestDelete={onRequestDelete}
           />
         ) : null}
       </div>
@@ -168,10 +176,12 @@ function ClusterListTable({
   clusters,
   onOpenDetail,
   onOpenTask,
+  onRequestDelete,
 }: {
   clusters: ClusterListItemResponse[];
   onOpenDetail: (clusterId: string) => void;
   onOpenTask?: (taskId: string) => void;
+  onRequestDelete?: (target: DeleteClusterTarget) => void;
 }) {
   return (
     <div className="table-scroll">
@@ -217,19 +227,48 @@ function ClusterListTable({
               </td>
               <td className="mono">{cluster.createdAt}</td>
               <td>
-                <button
-                  className="btn"
-                  onClick={() => onOpenDetail(cluster.id)}
-                  type="button"
-                >
-                  查看详情
-                </button>
+                <span className="action-cell">
+                  <button
+                    className="btn"
+                    onClick={() => onOpenDetail(cluster.id)}
+                    type="button"
+                  >
+                    查看详情
+                  </button>
+                  <DeleteActionButton
+                    cluster={cluster}
+                    onRequestDelete={onRequestDelete}
+                  />
+                </span>
               </td>
             </tr>
           ))}
         </tbody>
       </table>
     </div>
+  );
+}
+
+function DeleteActionButton({
+  cluster,
+  onRequestDelete,
+}: {
+  cluster: ClusterListItemResponse;
+  onRequestDelete?: (target: DeleteClusterTarget) => void;
+}) {
+  const label = getDeleteClusterActionLabel(cluster.lifecyclePhase);
+  if (label === null || onRequestDelete === undefined) {
+    return null;
+  }
+
+  return (
+    <button
+      className="btn danger-soft"
+      onClick={() => onRequestDelete(toDeleteTargetFromListItem(cluster))}
+      type="button"
+    >
+      {label}
+    </button>
   );
 }
 

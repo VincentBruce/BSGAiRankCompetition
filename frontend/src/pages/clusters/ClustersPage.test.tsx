@@ -5,6 +5,7 @@ import type { ApiClientError } from '../../api/apiErrors';
 import * as clusterApiModule from '../../api/clusterApi';
 import {
   createCluster,
+  deleteCluster,
   getCluster,
   getClusterEvents,
   getClusterResources,
@@ -24,6 +25,7 @@ vi.mock('../../api/clusterApi', () => ({
   getClusterResources: vi.fn(),
   getClusterEvents: vi.fn(),
   createCluster: vi.fn(),
+  deleteCluster: vi.fn(),
 }));
 
 const mockedListClusters = vi.mocked(listClusters);
@@ -32,6 +34,9 @@ const mockedGetClusterResources = vi.mocked(getClusterResources);
 const mockedGetClusterEvents = vi.mocked(getClusterEvents);
 const mockedCreateCluster = vi.mocked(
   (clusterApiModule as { createCluster: typeof createCluster }).createCluster,
+);
+const mockedDeleteCluster = vi.mocked(
+  (clusterApiModule as { deleteCluster: typeof deleteCluster }).deleteCluster,
 );
 
 function envelope<T>(returnMessage: T) {
@@ -241,6 +246,7 @@ function events(
 
 describe('ClustersPage', () => {
   beforeEach(() => {
+    vi.clearAllMocks();
     mockedListClusters.mockResolvedValue(envelope(clusterList()));
     mockedGetCluster.mockResolvedValue(envelope(clusterDetail()));
     mockedGetClusterResources.mockResolvedValue(envelope(resources()));
@@ -249,6 +255,13 @@ describe('ClustersPage', () => {
       envelope({
         clusterId: 'cluster-created-1',
         taskId: 'task-create-1',
+        taskStatus: 'PENDING',
+      }),
+    );
+    mockedDeleteCluster.mockResolvedValue(
+      envelope({
+        clusterId: 'cluster-1',
+        taskId: 'task-delete-1',
         taskStatus: 'PENDING',
       }),
     );
@@ -371,12 +384,89 @@ describe('ClustersPage', () => {
     );
   });
 
-  it('renders the create entry but no delete button', async () => {
+  it('renders the create entry and delete actions only for allowed list lifecycles', async () => {
+    mockedListClusters.mockResolvedValue(
+      envelope(
+        clusterList({
+          items: [
+            clusterList().items[0],
+            {
+              ...clusterList().items[0],
+              id: 'cluster-creating',
+              name: 'ch-creating',
+              lifecyclePhase: 'CREATING',
+              lastOperation: null,
+            },
+            {
+              ...clusterList().items[0],
+              id: 'cluster-delete-failed',
+              name: 'ch-delete-failed',
+              lifecyclePhase: 'DELETE_FAILED',
+              lastOperation: null,
+            },
+          ],
+          total: 3,
+        }),
+      ),
+    );
     render(<ClustersPage />);
     await screen.findByText('ch-prod-olap');
 
     expect(screen.getByRole('button', { name: '创建集群' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /删除/ })).not.toBeInTheDocument();
+    expect(rowFor('ch-prod-olap').getByRole('button', { name: '删除' })).toBeInTheDocument();
+    expect(
+      rowFor('ch-creating').queryByRole('button', { name: /删除/u }),
+    ).not.toBeInTheDocument();
+    expect(
+      rowFor('ch-delete-failed').getByRole('button', { name: '继续删除' }),
+    ).toBeInTheDocument();
+  });
+
+  it('opens list delete dialog without calling API or refreshing the list, then preserves query state on close', async () => {
+    mockedListClusters.mockResolvedValue(
+      envelope(clusterList({ total: 45, page: 1 })),
+    );
+    render(<ClustersPage />);
+    await screen.findByText('ch-prod-olap');
+
+    fireEvent.change(screen.getByLabelText('关键词'), {
+      target: { value: 'analytics' },
+    });
+    fireEvent.change(screen.getByLabelText('生命周期状态'), {
+      target: { value: 'RUNNING' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '查询' }));
+    await waitFor(() =>
+      expect(mockedListClusters).toHaveBeenLastCalledWith({
+        keyword: 'analytics',
+        phase: 'RUNNING',
+        page: 1,
+        size: 20,
+      }),
+    );
+    fireEvent.click(screen.getByRole('button', { name: '下一页' }));
+    await waitFor(() =>
+      expect(mockedListClusters).toHaveBeenLastCalledWith({
+        keyword: 'analytics',
+        phase: 'RUNNING',
+        page: 2,
+        size: 20,
+      }),
+    );
+    const callCountBeforeOpen = mockedListClusters.mock.calls.length;
+
+    fireEvent.click(rowFor('ch-prod-olap').getByRole('button', { name: '删除' }));
+
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(mockedDeleteCluster).not.toHaveBeenCalled();
+    expect(mockedListClusters).toHaveBeenCalledTimes(callCountBeforeOpen);
+
+    fireEvent.click(screen.getByRole('button', { name: '取消' }));
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('关键词')).toHaveValue('analytics');
+    expect(screen.getByLabelText('生命周期状态')).toHaveValue('RUNNING');
+    expect(screen.getByText('第 2 / 3 页')).toBeInTheDocument();
   });
 
   it('opens create page from cluster list and returns with query state preserved', async () => {
@@ -636,6 +726,66 @@ describe('ClustersPage', () => {
     expect(screen.queryByRole('button', { name: /重试/ })).not.toBeInTheDocument();
   });
 
+  it('submits list delete after strong confirmation and opens task detail without refreshing the list', async () => {
+    const onOpenTask = vi.fn();
+    render(<ClustersPage onOpenTask={onOpenTask} />);
+    await screen.findByText('ch-prod-olap');
+    const callCountBeforeDelete = mockedListClusters.mock.calls.length;
+
+    fireEvent.click(rowFor('ch-prod-olap').getByRole('button', { name: '删除' }));
+    fillValidDeleteConfirmation();
+    fireEvent.click(screen.getByRole('button', { name: '确认删除并查看进度' }));
+
+    await waitFor(() => expect(mockedDeleteCluster).toHaveBeenCalledWith('cluster-1'));
+    await waitFor(() => expect(onOpenTask).toHaveBeenCalledWith('task-delete-1'));
+    expect(mockedListClusters).toHaveBeenCalledTimes(callCountBeforeDelete);
+    expect(screen.queryByText(/password|Secret data|manifest|task params/iu))
+      .not.toBeInTheDocument();
+  });
+
+  it.each(['-400001', '-404101', '-409101', '-409104', '-620'])(
+    'shows delete API error %s in the dialog and keeps confirmation state',
+    async (returnCode) => {
+      mockedDeleteCluster.mockRejectedValue(
+        apiError({
+          returnCode,
+          tid: 'tid-999-cccccccccccccccccccccccccccccccc',
+          message: '删除请求未被接受 raw response body stack',
+          returnMessage: { message: '删除请求未被接受 raw response body stack' },
+        }),
+      );
+      render(<ClustersPage />);
+      await screen.findByText('ch-prod-olap');
+
+      fireEvent.click(rowFor('ch-prod-olap').getByRole('button', { name: '删除' }));
+      fillValidDeleteConfirmation();
+      fireEvent.click(screen.getByRole('button', { name: '确认删除并查看进度' }));
+
+      const alert = await screen.findByRole('alert');
+      expect(alert).toHaveTextContent(returnCode);
+      expect(alert).toHaveTextContent('tid-999-cccccccccccccccccccccccccccccccc');
+      expect(alert).not.toHaveTextContent(/raw response body|stack/iu);
+      expect(screen.getByLabelText('输入集群名称确认删除')).toHaveValue(
+        'ch-prod-olap',
+      );
+      expect(screen.getByLabelText('我确认删除 PVC 与数据')).toBeChecked();
+      expect(screen.getByRole('dialog')).toBeInTheDocument();
+    },
+  );
+
+  it('does not issue a second delete request when the source action is clicked while submit is pending', async () => {
+    mockedDeleteCluster.mockReturnValue(new Promise(() => undefined));
+    render(<ClustersPage />);
+    await screen.findByText('ch-prod-olap');
+
+    fireEvent.click(rowFor('ch-prod-olap').getByRole('button', { name: '删除' }));
+    fillValidDeleteConfirmation();
+    fireEvent.click(screen.getByRole('button', { name: '确认删除并查看进度' }));
+    fireEvent.click(rowFor('ch-prod-olap').getByRole('button', { name: '删除' }));
+
+    expect(mockedDeleteCluster).toHaveBeenCalledTimes(1);
+  });
+
   it('does not render recent task entry when lastOperation is null', async () => {
     mockedListClusters.mockResolvedValue(
       envelope(
@@ -670,6 +820,69 @@ describe('ClustersPage', () => {
     );
     expect(screen.getByText('ClickHouse UnitSet')).toBeInTheDocument();
     expect(screen.getByText('Keeper UnitSet')).toBeInTheDocument();
+  });
+
+  it('shows detail delete action for allowed lifecycle and derives replicas from detail spec', async () => {
+    mockedGetCluster.mockResolvedValue(
+      envelope(
+        clusterDetail({
+          spec: {
+            ...clusterDetail().spec,
+            clickHouseReplicas: 3,
+            keeperReplicas: 3,
+          },
+          lifecyclePhase: 'RUNNING',
+        }),
+      ),
+    );
+    render(<ClustersPage />);
+    await screen.findByText('ch-prod-olap');
+    fireEvent.click(screen.getByRole('button', { name: '查看详情' }));
+    expect(await screen.findByRole('heading', { name: 'ch-prod-olap' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '删除' }));
+
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByText('ch-prod-olap')).toBeInTheDocument();
+    expect(within(dialog).getByText('analytics-prod')).toBeInTheDocument();
+    expect(within(dialog).getByText('RUNNING')).toBeInTheDocument();
+    expect(within(dialog).getAllByText('3').length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('hides detail delete action for non-deletable lifecycle', async () => {
+    mockedGetCluster.mockResolvedValue(
+      envelope(clusterDetail({ lifecyclePhase: 'CREATING' })),
+    );
+    render(<ClustersPage />);
+    await screen.findByText('ch-prod-olap');
+    fireEvent.click(screen.getByRole('button', { name: '查看详情' }));
+
+    expect(await screen.findByRole('heading', { name: 'ch-prod-olap' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /删除/u })).not.toBeInTheDocument();
+  });
+
+  it('keeps detail view after cancelling a delete dialog opened from detail', async () => {
+    render(<ClustersPage />);
+    await screen.findByText('ch-prod-olap');
+    fireEvent.click(screen.getByRole('button', { name: '查看详情' }));
+    expect(await screen.findByRole('heading', { name: 'ch-prod-olap' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '删除' }));
+    fireEvent.click(screen.getByRole('button', { name: '取消' }));
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'ch-prod-olap' })).toBeInTheDocument();
+  });
+
+  it('uses continue-delete label in detail for DELETE_FAILED lifecycle', async () => {
+    mockedGetCluster.mockResolvedValue(
+      envelope(clusterDetail({ lifecyclePhase: 'DELETE_FAILED' })),
+    );
+    render(<ClustersPage />);
+    await screen.findByText('ch-prod-olap');
+    fireEvent.click(screen.getByRole('button', { name: '查看详情' }));
+
+    expect(await screen.findByRole('button', { name: '继续删除' })).toBeInTheDocument();
   });
 
   it('opens recent task from cluster detail through the provided callback', async () => {
@@ -832,4 +1045,19 @@ function fillValidCreateForm(
   if (overrides.monitoringEnabled === false) {
     fireEvent.click(screen.getByLabelText('是否启用 Prometheus 采集'));
   }
+}
+
+function fillValidDeleteConfirmation() {
+  fireEvent.change(screen.getByLabelText('输入集群名称确认删除'), {
+    target: { value: 'ch-prod-olap' },
+  });
+  fireEvent.click(screen.getByLabelText('我确认删除 PVC 与数据'));
+}
+
+function rowFor(clusterName: string) {
+  const table = screen.getByRole('table', { name: 'ClickHouse 集群列表' });
+  const cell = within(table).getByText(clusterName);
+  const row = cell.closest('tr');
+  expect(row).not.toBeNull();
+  return within(row as HTMLElement);
 }
