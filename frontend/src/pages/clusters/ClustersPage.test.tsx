@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { ApiClientError } from '../../api/apiErrors';
 import * as clusterApiModule from '../../api/clusterApi';
+import * as credentialApiModule from '../../api/credentialApi';
 import * as diagnosisApiModule from '../../api/diagnosisApi';
 import * as monitoringApiModule from '../../api/monitoringApi';
 import {
@@ -13,6 +14,10 @@ import {
   getClusterResources,
   listClusters,
 } from '../../api/clusterApi';
+import {
+  getCredential,
+  listCredentialAudits,
+} from '../../api/credentialApi';
 import {
   getDiagnosis,
   listClusterDiagnoses,
@@ -50,10 +55,26 @@ vi.mock('../../api/monitoringApi', () => ({
   getMonitoringSeries: vi.fn(),
 }));
 
+vi.mock('../../api/credentialApi', () => ({
+  getCredential: vi.fn(),
+  viewCredential: vi.fn(),
+  copyCredential: vi.fn(),
+  resetCredential: vi.fn(),
+  listCredentialAudits: vi.fn(),
+}));
+
 const mockedListClusters = vi.mocked(listClusters);
 const mockedGetCluster = vi.mocked(getCluster);
 const mockedGetClusterResources = vi.mocked(getClusterResources);
 const mockedGetClusterEvents = vi.mocked(getClusterEvents);
+const mockedGetCredential = vi.mocked(
+  (credentialApiModule as { getCredential: typeof getCredential }).getCredential,
+);
+const mockedListCredentialAudits = vi.mocked(
+  (credentialApiModule as {
+    listCredentialAudits: typeof listCredentialAudits;
+  }).listCredentialAudits,
+);
 const mockedCreateCluster = vi.mocked(
   (clusterApiModule as { createCluster: typeof createCluster }).createCluster,
 );
@@ -437,6 +458,26 @@ describe('ClustersPage', () => {
     );
     mockedGetMonitoringSummary.mockResolvedValue(envelope(monitoringSummary()));
     mockedGetMonitoringSeries.mockResolvedValue(envelope(monitoringSeries()));
+    mockedGetCredential.mockResolvedValue(
+      envelope({
+        clusterId: 'cluster-1',
+        username: 'admin',
+        status: 'ACTIVE',
+        secretRef: {
+          namespace: 'analytics-prod',
+          name: 'ch-prod-credentials',
+          key: 'password',
+        },
+        lastViewedAt: null,
+        lastCopiedAt: null,
+        lastResetAt: null,
+      }),
+    );
+    mockedListCredentialAudits.mockResolvedValue(
+      envelope({
+        items: [],
+      }),
+    );
   });
 
   it('loads the cluster list on first render', async () => {
@@ -1435,9 +1476,12 @@ describe('ClustersPage', () => {
       '健康诊断',
       '监控指标',
       '集群事件',
+      '凭据',
     ]);
     expect(mockedGetMonitoringSummary).not.toHaveBeenCalled();
     expect(mockedGetMonitoringSeries).not.toHaveBeenCalled();
+    expect(mockedGetCredential).not.toHaveBeenCalled();
+    expect(mockedListCredentialAudits).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole('tab', { name: '监控指标' }));
 
@@ -1450,7 +1494,22 @@ describe('ClustersPage', () => {
     });
     expect(screen.getAllByText('420 m').length).toBeGreaterThan(0);
     expect(screen.queryByRole('tab', { name: '运维操作' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('tab', { name: '凭据' })).not.toBeInTheDocument();
+  });
+
+  it('loads credential tab only after opening it and passes task handoff', async () => {
+    const onOpenTask = vi.fn();
+    render(<ClustersPage onOpenTask={onOpenTask} />);
+    await screen.findByText('ch-prod-olap');
+    fireEvent.click(screen.getByRole('button', { name: '查看详情' }));
+    await screen.findByRole('heading', { name: 'ch-prod-olap' });
+
+    fireEvent.click(screen.getByRole('tab', { name: '凭据' }));
+
+    expect(await screen.findByRole('heading', { name: '凭据' })).toBeInTheDocument();
+    expect(mockedGetCredential).toHaveBeenCalledWith('cluster-1');
+    expect(mockedListCredentialAudits).toHaveBeenCalledWith('cluster-1');
+    expect(screen.getByText('admin')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '重置' })).toBeEnabled();
   });
 });
 

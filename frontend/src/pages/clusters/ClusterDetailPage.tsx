@@ -10,6 +10,7 @@ import type {
 } from '../../api/clusterTypes';
 import { AppErrorBanner } from '../../components/AppErrorBanner';
 import { LastOperation, StatusBadge } from './ClusterListPage';
+import { ClusterCredentialTab } from './ClusterCredentialTab';
 import { ClusterDiagnosisTab } from './ClusterDiagnosisTab';
 import { ClusterEventsTab } from './ClusterEventsTab';
 import { ClusterMonitoringTab } from './ClusterMonitoringTab';
@@ -205,6 +206,13 @@ export function ClusterDetailPage({
         >
           集群事件
         </TabButton>
+        <TabButton
+          activeTab={activeTab}
+          tab="credential"
+          onTabChange={onTabChange}
+        >
+          凭据
+        </TabButton>
       </div>
 
       {activeTab === 'overview' ? <ClusterOverviewTab detail={detail} /> : null}
@@ -223,6 +231,13 @@ export function ClusterDetailPage({
       ) : null}
       {activeTab === 'events' ? (
         <ClusterEventsTab eventsState={eventsState} onRefresh={loadEvents} />
+      ) : null}
+      {activeTab === 'credential' ? (
+        <ClusterCredentialTab
+          clusterId={detail.id}
+          lifecyclePhase={detail.lifecyclePhase}
+          onOpenTask={onOpenTask}
+        />
       ) : null}
     </section>
   );

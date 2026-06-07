@@ -1,7 +1,7 @@
 # PHASE 03.08 SPEC - 凭据前端
 
-- Version: `v1.0`
-- Status: `confirmed`
+- Version: `v1.1`
+- Status: `implemented`
 - Depends on:
   - `docs/02_07_credential_backend.md`
   - `docs/03_01_frontend_contract_foundation.md`
@@ -11,6 +11,7 @@
   - `docs/design/FrontendDesign.md`
   - `docs/design/opendesign/prototype.html`
 - Changelog:
+  - `v1.1` (2026-06-07, implemented): 落地凭据 Tab、credential API methods、display mapping、临时查看 60 秒清理、copy clipboard 局部变量边界、reset task handoff、审计列表与安全脱敏测试；验证 `bun run typecheck`、`bun run lint`、`bun run test`、`bun run build` 通过。
   - `v1.0` (2026-06-07, confirmed): 确认凭据前端阶段规格；锁定凭据 Tab、临时查看、复制、重置跳转、审计列表、明文生命周期、剪贴板边界与安全测试要求，可进入实现。
   - `v0.2` (2026-06-07, draft): 收紧 secretRef 展示与 plain text 脱敏边界、ClusterCredentialTab props 契约、active reset 竞态处理和 metadata 缺失错误说明。
   - `v0.1` (2026-06-07, draft): 初版草案；定义集群详情凭据 Tab、metadata / view / copy / reset / audit API 接入、临时明文展示、剪贴板写入、安全清理与测试要求。

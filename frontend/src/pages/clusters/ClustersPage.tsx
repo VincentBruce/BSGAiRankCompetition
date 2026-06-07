@@ -20,7 +20,8 @@ export type ClusterDetailTab =
   | 'resources'
   | 'diagnosis'
   | 'monitoring'
-  | 'events';
+  | 'events'
+  | 'credential';
 
 type ListState =
   | { status: 'loading' }

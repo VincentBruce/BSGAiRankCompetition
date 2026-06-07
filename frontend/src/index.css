@@ -675,6 +675,44 @@ tr:last-child td {
   border-radius: 8px;
 }
 
+.danger-notice {
+  color: #fecaca;
+  background: color-mix(in oklab, var(--danger), transparent 88%);
+  border-color: color-mix(in oklab, var(--danger), var(--border) 50%);
+}
+
+.credential-head,
+.credential-actions {
+  align-items: center;
+}
+
+.credential-summary {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.credential-password-panel {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 14px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.credential-password-panel > div {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.credential-password {
+  overflow-wrap: anywhere;
+  font-size: 18px;
+  font-weight: 800;
+}
+
 .create-form,
 .form-section,
 .field {
