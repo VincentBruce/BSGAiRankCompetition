@@ -1,7 +1,7 @@
 # PHASE 03.09 SPEC - 滚动重启前端
 
-- Version: `v1.0`
-- Status: `confirmed`
+- Version: `v1.1`
+- Status: `implemented`
 - Depends on:
   - `docs/02_10_rolling_restart_backend.md`
   - `docs/03_01_frontend_contract_foundation.md`
@@ -11,6 +11,7 @@
   - `docs/design/FrontendDesign.md`
   - `docs/design/opendesign/prototype.html`
 - Changelog:
+  - `v1.1` (2026-06-07, implemented): 完成滚动重启前端纵切；新增 operations Tab、滚动重启卡片、计划预览、确认弹窗、submit API、成功跳转任务详情、错误展示与敏感文本回归测试，并通过前端门禁验证。
   - `v1.0` (2026-06-07, confirmed): 确认滚动重启前端阶段规格；锁定 operations Tab、滚动重启卡片、确认弹窗、submit API、成功跳转任务详情、错误展示与安全测试要求，可进入实现。
   - `v0.2` (2026-06-07, draft): 修正模块路径，明确 `taskStatus` 不在 operations Tab 渲染，并收紧 `-409107` lifecycle refresh 边界。
   - `v0.1` (2026-06-07, draft): 初版草案；定义滚动重启前端 contract、operations Tab shell、submit flow、display rules 和 tests。
@@ -327,6 +328,6 @@ Before commit:
 
 ## 11. Current Conclusion
 
-Confirmed.
+Implemented.
 
-本阶段只交付滚动重启前端纵切，可进入实现。
+本阶段已交付滚动重启前端纵切：集群详情页新增 operations Tab，并仅包含滚动重启卡片、计划预览、确认弹窗、submit API、成功跳转任务详情和错误展示；未实现扩容 UI，未新增后端接口，未改变 03.03 task detail contract 或 03.08 credential Tab 行为。

@@ -675,6 +675,42 @@ tr:last-child td {
   border-radius: 8px;
 }
 
+.operation-card {
+  align-content: start;
+}
+
+.operation-facts,
+.operation-plan ol,
+.operation-risk-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding-left: 20px;
+}
+
+.operation-facts li,
+.operation-plan li,
+.operation-risk-list li {
+  color: var(--muted);
+  line-height: 1.55;
+}
+
+.operation-plan {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  background: #0b0b0b;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.operation-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+
 .danger-notice {
   color: #fecaca;
   background: color-mix(in oklab, var(--danger), transparent 88%);

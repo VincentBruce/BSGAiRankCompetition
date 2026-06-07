@@ -20,6 +20,7 @@ export type ClusterDetailTab =
   | 'resources'
   | 'diagnosis'
   | 'monitoring'
+  | 'operations'
   | 'events'
   | 'credential';
 

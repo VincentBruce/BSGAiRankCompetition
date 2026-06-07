@@ -6,6 +6,7 @@ import * as clusterApiModule from '../../api/clusterApi';
 import * as credentialApiModule from '../../api/credentialApi';
 import * as diagnosisApiModule from '../../api/diagnosisApi';
 import * as monitoringApiModule from '../../api/monitoringApi';
+import * as rollingRestartApiModule from '../../api/rollingRestartApi';
 import {
   createCluster,
   deleteCluster,
@@ -27,6 +28,7 @@ import {
   getMonitoringSeries,
   getMonitoringSummary,
 } from '../../api/monitoringApi';
+import { submitRollingRestart } from '../../api/rollingRestartApi';
 import type {
   ClusterDetailResponse,
   ClusterEventsResponse,
@@ -61,6 +63,10 @@ vi.mock('../../api/credentialApi', () => ({
   copyCredential: vi.fn(),
   resetCredential: vi.fn(),
   listCredentialAudits: vi.fn(),
+}));
+
+vi.mock('../../api/rollingRestartApi', () => ({
+  submitRollingRestart: vi.fn(),
 }));
 
 const mockedListClusters = vi.mocked(listClusters);
@@ -102,6 +108,11 @@ const mockedGetMonitoringSeries = vi.mocked(
   (monitoringApiModule as {
     getMonitoringSeries: typeof getMonitoringSeries;
   }).getMonitoringSeries,
+);
+const mockedSubmitRollingRestart = vi.mocked(
+  (rollingRestartApiModule as {
+    submitRollingRestart: typeof submitRollingRestart;
+  }).submitRollingRestart,
 );
 
 function envelope<T>(returnMessage: T) {
@@ -458,6 +469,15 @@ describe('ClustersPage', () => {
     );
     mockedGetMonitoringSummary.mockResolvedValue(envelope(monitoringSummary()));
     mockedGetMonitoringSeries.mockResolvedValue(envelope(monitoringSeries()));
+    mockedSubmitRollingRestart.mockResolvedValue(
+      envelope({
+        clusterId: 'cluster-1',
+        taskId: 'task-restart-1',
+        type: 'ROLLING_RESTART',
+        taskStatus: 'PENDING',
+        unitCount: 2,
+      }),
+    );
     mockedGetCredential.mockResolvedValue(
       envelope({
         clusterId: 'cluster-1',
@@ -1475,6 +1495,7 @@ describe('ClustersPage', () => {
       'Unit / Pod',
       '健康诊断',
       '监控指标',
+      '运维操作',
       '集群事件',
       '凭据',
     ]);
@@ -1493,7 +1514,189 @@ describe('ClustersPage', () => {
       range: '1h',
     });
     expect(screen.getAllByText('420 m').length).toBeGreaterThan(0);
-    expect(screen.queryByRole('tab', { name: '运维操作' })).not.toBeInTheDocument();
+  });
+
+  it('renders operations tab with only rolling restart operation and plan preview', async () => {
+    render(<ClustersPage onOpenTask={vi.fn()} />);
+    await screen.findByText('ch-prod-olap');
+    fireEvent.click(screen.getByRole('button', { name: '查看详情' }));
+    await screen.findByRole('heading', { name: 'ch-prod-olap' });
+
+    fireEvent.click(screen.getByRole('tab', { name: '运维操作' }));
+
+    expect(
+      screen.getByRole('heading', { name: '滚动重启' }),
+    ).toBeInTheDocument();
+    expect(screen.getByText('仅重启 ClickHouse Unit')).toBeInTheDocument();
+    expect(screen.getByText('Keeper 不受影响')).toBeInTheDocument();
+    expect(screen.getByText('按 Unit 顺序逐个执行')).toBeInTheDocument();
+    expect(
+      screen.getByText('当前 Unit 就绪并通过 SQL 验证后才进入下一个 Unit'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('进度在任务详情中查看')).toBeInTheDocument();
+    expect(
+      screen.getByText('Unit 0: 删除 Pod -> 等待 Unit Ready -> SQL 验证'),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText('Unit 1: 删除 Pod -> 等待 Unit Ready -> SQL 验证'),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /扩容/u })).not.toBeInTheDocument();
+    expect(screen.queryByText(/2\s*(→|->)\s*3/u)).not.toBeInTheDocument();
+    expect(screen.queryByText(/任务进度|当前步骤|step 状态/iu)).not.toBeInTheDocument();
+  });
+
+  it('submits rolling restart for RUNNING clusters and opens task detail', async () => {
+    const onOpenTask = vi.fn();
+    mockedSubmitRollingRestart.mockResolvedValue(
+      envelope({
+        clusterId: 'cluster-1',
+        taskId: 'task-restart-running-1',
+        type: 'ROLLING_RESTART',
+        taskStatus: 'RUNNING',
+        unitCount: 2,
+      }),
+    );
+    render(<ClustersPage onOpenTask={onOpenTask} />);
+    await screen.findByText('ch-prod-olap');
+    fireEvent.click(screen.getByRole('button', { name: '查看详情' }));
+    await screen.findByRole('heading', { name: 'ch-prod-olap' });
+    fireEvent.click(screen.getByRole('tab', { name: '运维操作' }));
+
+    expect(screen.getByRole('button', { name: '启动滚动重启' })).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: '启动滚动重启' }));
+    expect(screen.getByRole('dialog')).toHaveTextContent('这是高风险运维操作');
+    expect(screen.getByRole('dialog')).toHaveTextContent(
+      '只重启 ClickHouse Unit，不重启 Keeper',
+    );
+    expect(screen.getByRole('dialog')).toHaveTextContent('将逐个 Unit 执行');
+    expect(screen.getByRole('dialog')).toHaveTextContent(
+      '执行期间可能出现短暂连接波动',
+    );
+    expect(screen.getByRole('dialog')).toHaveTextContent(
+      '提交后进入任务详情查看进度',
+    );
+    fireEvent.click(screen.getByRole('button', { name: '确认启动并查看任务' }));
+
+    await waitFor(() =>
+      expect(mockedSubmitRollingRestart).toHaveBeenCalledWith('cluster-1'),
+    );
+    await waitFor(() =>
+      expect(onOpenTask).toHaveBeenCalledWith('task-restart-running-1'),
+    );
+    expect(screen.queryByText('RUNNING')).not.toBeInTheDocument();
+  });
+
+  it('disables rolling restart when the cluster is not RUNNING', async () => {
+    mockedGetCluster.mockResolvedValue(
+      envelope(clusterDetail({ lifecyclePhase: 'CREATE_FAILED' })),
+    );
+    render(<ClustersPage onOpenTask={vi.fn()} />);
+    await screen.findByText('ch-prod-olap');
+    fireEvent.click(screen.getByRole('button', { name: '查看详情' }));
+    await screen.findByRole('heading', { name: 'ch-prod-olap' });
+    fireEvent.click(screen.getByRole('tab', { name: '运维操作' }));
+
+    expect(screen.getByRole('button', { name: '启动滚动重启' })).toBeDisabled();
+    expect(screen.getByText('集群未运行')).toBeInTheDocument();
+    expect(mockedSubmitRollingRestart).not.toHaveBeenCalled();
+  });
+
+  it('disables rolling restart when task handoff is unavailable', async () => {
+    render(<ClustersPage />);
+    await screen.findByText('ch-prod-olap');
+    fireEvent.click(screen.getByRole('button', { name: '查看详情' }));
+    await screen.findByRole('heading', { name: 'ch-prod-olap' });
+    fireEvent.click(screen.getByRole('tab', { name: '运维操作' }));
+
+    expect(screen.getByRole('button', { name: '启动滚动重启' })).toBeDisabled();
+    expect(screen.getByText('任务详情入口不可用')).toBeInTheDocument();
+  });
+
+  it('renders dash plan and disables submit for unsupported replicas', async () => {
+    mockedGetCluster.mockResolvedValue(
+      envelope(
+        clusterDetail({
+          spec: {
+            ...clusterDetail().spec,
+            clickHouseReplicas: 4,
+          },
+        }),
+      ),
+    );
+    render(<ClustersPage onOpenTask={vi.fn()} />);
+    await screen.findByText('ch-prod-olap');
+    fireEvent.click(screen.getByRole('button', { name: '查看详情' }));
+    await screen.findByRole('heading', { name: 'ch-prod-olap' });
+    fireEvent.click(screen.getByRole('tab', { name: '运维操作' }));
+
+    const plan = screen.getByLabelText('滚动重启计划预览');
+    expect(within(plan).getByText('-')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '启动滚动重启' })).toBeDisabled();
+    expect(screen.getByText('仅支持 2 或 3 副本')).toBeInTheDocument();
+  });
+
+  it('does not call rolling restart API when confirmation is cancelled', async () => {
+    render(<ClustersPage onOpenTask={vi.fn()} />);
+    await screen.findByText('ch-prod-olap');
+    fireEvent.click(screen.getByRole('button', { name: '查看详情' }));
+    await screen.findByRole('heading', { name: 'ch-prod-olap' });
+    fireEvent.click(screen.getByRole('tab', { name: '运维操作' }));
+
+    fireEvent.click(screen.getByRole('button', { name: '启动滚动重启' }));
+    fireEvent.click(screen.getByRole('button', { name: '取消' }));
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(mockedSubmitRollingRestart).not.toHaveBeenCalled();
+  });
+
+  it('keeps operations tab selected and shows sanitized submit errors', async () => {
+    mockedSubmitRollingRestart.mockRejectedValue(
+      apiError({
+        returnCode: '-409107',
+        tid: 'tid-999-11111111111111111111111111111111',
+        message:
+          '当前集群状态不允许滚动重启 Exception stack select * from system.users jdbc:clickhouse://host password Secret kubeconfig token',
+        returnMessage: {
+          message:
+            '当前集群状态不允许滚动重启 Exception stack select * from system.users jdbc:clickhouse://host password Secret kubeconfig token',
+        },
+      }),
+    );
+    render(<ClustersPage onOpenTask={vi.fn()} />);
+    await screen.findByText('ch-prod-olap');
+    fireEvent.click(screen.getByRole('button', { name: '查看详情' }));
+    await screen.findByRole('heading', { name: 'ch-prod-olap' });
+    fireEvent.click(screen.getByRole('tab', { name: '运维操作' }));
+    fireEvent.click(screen.getByRole('button', { name: '启动滚动重启' }));
+    fireEvent.click(screen.getByRole('button', { name: '确认启动并查看任务' }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('-409107');
+    expect(alert).toHaveTextContent('tid-999-11111111111111111111111111111111');
+    expect(alert).not.toHaveTextContent(
+      /Exception stack|select \*|jdbc:|password|Secret|kubeconfig|token/iu,
+    );
+    expect(screen.getByRole('tab', { name: '运维操作' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+  });
+
+  it('disables duplicate rolling restart confirmation while submit is in flight', async () => {
+    mockedSubmitRollingRestart.mockReturnValue(new Promise(() => undefined));
+    render(<ClustersPage onOpenTask={vi.fn()} />);
+    await screen.findByText('ch-prod-olap');
+    fireEvent.click(screen.getByRole('button', { name: '查看详情' }));
+    await screen.findByRole('heading', { name: 'ch-prod-olap' });
+    fireEvent.click(screen.getByRole('tab', { name: '运维操作' }));
+
+    fireEvent.click(screen.getByRole('button', { name: '启动滚动重启' }));
+    fireEvent.click(screen.getByRole('button', { name: '确认启动并查看任务' }));
+    fireEvent.click(screen.getByRole('button', { name: '确认启动并查看任务' }));
+
+    expect(screen.getByRole('button', { name: '确认启动并查看任务' }))
+      .toBeDisabled();
+    expect(mockedSubmitRollingRestart).toHaveBeenCalledTimes(1);
   });
 
   it('loads credential tab only after opening it and passes task handoff', async () => {

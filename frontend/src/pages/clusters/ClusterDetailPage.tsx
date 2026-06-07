@@ -15,6 +15,7 @@ import { ClusterDiagnosisTab } from './ClusterDiagnosisTab';
 import { ClusterEventsTab } from './ClusterEventsTab';
 import { ClusterMonitoringTab } from './ClusterMonitoringTab';
 import { ClusterOverviewTab } from './ClusterOverviewTab';
+import { ClusterOperationsTab } from './ClusterOperationsTab';
 import { ClusterResourcesTab } from './ClusterResourcesTab';
 import type { ClusterDetailTab } from './ClustersPage';
 import {
@@ -196,6 +197,13 @@ export function ClusterDetailPage({
         </TabButton>
         <TabButton
           activeTab={activeTab}
+          tab="operations"
+          onTabChange={onTabChange}
+        >
+          运维操作
+        </TabButton>
+        <TabButton
+          activeTab={activeTab}
           tab="events"
           onTabChange={(tab) => {
             onTabChange(tab);
@@ -228,6 +236,14 @@ export function ClusterDetailPage({
       ) : null}
       {activeTab === 'monitoring' ? (
         <ClusterMonitoringTab clusterId={detail.id} />
+      ) : null}
+      {activeTab === 'operations' ? (
+        <ClusterOperationsTab
+          clickHouseReplicas={detail.spec.clickHouseReplicas}
+          clusterId={detail.id}
+          lifecyclePhase={detail.lifecyclePhase}
+          onOpenTask={onOpenTask}
+        />
       ) : null}
       {activeTab === 'events' ? (
         <ClusterEventsTab eventsState={eventsState} onRefresh={loadEvents} />
