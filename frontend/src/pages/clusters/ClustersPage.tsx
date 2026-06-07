@@ -15,7 +15,7 @@ import { CreateClusterPage } from './CreateClusterPage';
 import { DeleteClusterConfirmDialog } from './DeleteClusterConfirmDialog';
 
 export type ClusterView = 'list' | 'detail' | 'create';
-export type ClusterDetailTab = 'overview' | 'resources' | 'events';
+export type ClusterDetailTab = 'overview' | 'resources' | 'events' | 'diagnosis';
 
 type ListState =
   | { status: 'loading' }

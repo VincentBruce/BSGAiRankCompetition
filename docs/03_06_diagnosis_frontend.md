@@ -1,7 +1,7 @@
 # PHASE 03.06 SPEC - 健康诊断前端
 
-- Version: `v0.3`
-- Status: `confirmed`
+- Version: `v1.0`
+- Status: `implemented`
 - Depends on:
   - `docs/02_08_diagnosis_backend.md`
   - `docs/03_01_frontend_contract_foundation.md`
@@ -14,6 +14,7 @@
   - `v0.1` (2026-06-07, draft): 初版草案；定义健康诊断 Tab、诊断提交、历史列表、详情展示、错误展示与任务详情跳转。
   - `v0.2` (2026-06-07, draft): 收紧 evidence 脱敏复用边界、错误码端点归属与诊断提交跳转不变量。
   - `v0.3` (2026-06-07, confirmed): 确认健康诊断前端阶段边界，可进入实现。
+  - `v1.0` (2026-06-07, implemented): 完成健康诊断前端纵切；接入 diagnosis 提交、历史、详情 API，新增诊断 Tab、展示映射、safe evidence 展示与诊断提交后任务详情跳转，并通过前后端默认门禁。
 
 ## 1. Purpose
 

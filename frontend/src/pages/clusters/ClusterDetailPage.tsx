@@ -10,6 +10,7 @@ import type {
 } from '../../api/clusterTypes';
 import { AppErrorBanner } from '../../components/AppErrorBanner';
 import { LastOperation, StatusBadge } from './ClusterListPage';
+import { ClusterDiagnosisTab } from './ClusterDiagnosisTab';
 import { ClusterEventsTab } from './ClusterEventsTab';
 import { ClusterOverviewTab } from './ClusterOverviewTab';
 import { ClusterResourcesTab } from './ClusterResourcesTab';
@@ -179,6 +180,13 @@ export function ClusterDetailPage({
         </TabButton>
         <TabButton
           activeTab={activeTab}
+          tab="diagnosis"
+          onTabChange={onTabChange}
+        >
+          健康诊断
+        </TabButton>
+        <TabButton
+          activeTab={activeTab}
           tab="events"
           onTabChange={(tab) => {
             onTabChange(tab);
@@ -194,6 +202,13 @@ export function ClusterDetailPage({
       {activeTab === 'overview' ? <ClusterOverviewTab detail={detail} /> : null}
       {activeTab === 'resources' ? (
         <ClusterResourcesTab clusterId={detail.id} />
+      ) : null}
+      {activeTab === 'diagnosis' ? (
+        <ClusterDiagnosisTab
+          clusterId={detail.id}
+          lifecyclePhase={detail.lifecyclePhase}
+          onOpenTask={onOpenTask}
+        />
       ) : null}
       {activeTab === 'events' ? (
         <ClusterEventsTab eventsState={eventsState} onRefresh={loadEvents} />

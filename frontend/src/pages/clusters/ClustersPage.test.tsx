@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { ApiClientError } from '../../api/apiErrors';
 import * as clusterApiModule from '../../api/clusterApi';
+import * as diagnosisApiModule from '../../api/diagnosisApi';
 import {
   createCluster,
   deleteCluster,
@@ -11,6 +12,11 @@ import {
   getClusterResources,
   listClusters,
 } from '../../api/clusterApi';
+import {
+  getDiagnosis,
+  listClusterDiagnoses,
+  submitDiagnosis,
+} from '../../api/diagnosisApi';
 import type {
   ClusterDetailResponse,
   ClusterEventsResponse,
@@ -28,6 +34,12 @@ vi.mock('../../api/clusterApi', () => ({
   deleteCluster: vi.fn(),
 }));
 
+vi.mock('../../api/diagnosisApi', () => ({
+  submitDiagnosis: vi.fn(),
+  listClusterDiagnoses: vi.fn(),
+  getDiagnosis: vi.fn(),
+}));
+
 const mockedListClusters = vi.mocked(listClusters);
 const mockedGetCluster = vi.mocked(getCluster);
 const mockedGetClusterResources = vi.mocked(getClusterResources);
@@ -37,6 +49,18 @@ const mockedCreateCluster = vi.mocked(
 );
 const mockedDeleteCluster = vi.mocked(
   (clusterApiModule as { deleteCluster: typeof deleteCluster }).deleteCluster,
+);
+const mockedSubmitDiagnosis = vi.mocked(
+  (diagnosisApiModule as { submitDiagnosis: typeof submitDiagnosis })
+    .submitDiagnosis,
+);
+const mockedListClusterDiagnoses = vi.mocked(
+  (diagnosisApiModule as {
+    listClusterDiagnoses: typeof listClusterDiagnoses;
+  }).listClusterDiagnoses,
+);
+const mockedGetDiagnosis = vi.mocked(
+  (diagnosisApiModule as { getDiagnosis: typeof getDiagnosis }).getDiagnosis,
 );
 
 function envelope<T>(returnMessage: T) {
@@ -244,6 +268,67 @@ function events(
   };
 }
 
+function diagnosisList(overrides: Record<string, unknown> = {}) {
+  return {
+    items: [
+      {
+        id: 'diag-1',
+        clusterId: 'cluster-1',
+        taskId: 'task-diagnosis-1',
+        status: 'SUCCEEDED',
+        verdict: 'WARN',
+        itemCounts: { pass: 4, warn: 1, fail: 1 },
+        startedAt: '2026-06-07 09:00:00',
+        finishedAt: '2026-06-07 09:01:00',
+        createdAt: '2026-06-07 08:59:00',
+      },
+    ],
+    page: 1,
+    size: 20,
+    total: 1,
+    ...overrides,
+  };
+}
+
+function diagnosisDetail(overrides: Record<string, unknown> = {}) {
+  return {
+    id: 'diag-1',
+    clusterId: 'cluster-1',
+    taskId: 'task-diagnosis-1',
+    status: 'SUCCEEDED',
+    verdict: 'WARN',
+    summary: { pass: 4, warn: 1, fail: 1 },
+    items: [
+      {
+        seq: 2,
+        layer: 'KUBERNETES',
+        checkKey: 'K8S_POD_READY',
+        status: 'WARN',
+        source: 'KUBERNETES',
+        reasonCode: null,
+        evidence: {
+          readyPods: 1,
+          jdbcUrl: 'jdbc:clickhouse://user:pw@host:9000/default',
+          nested: ['token=abc', 'system.replicas'],
+        },
+      },
+      {
+        seq: 1,
+        layer: 'CLICKHOUSE',
+        checkKey: 'CLICKHOUSE_LOGIN',
+        status: 'PASS',
+        source: 'CLICKHOUSE_SQL',
+        reasonCode: 'LOGIN_OK',
+        evidence: true,
+      },
+    ],
+    startedAt: '2026-06-07 09:00:00',
+    finishedAt: '2026-06-07 09:01:00',
+    createdAt: '2026-06-07 08:59:00',
+    ...overrides,
+  };
+}
+
 describe('ClustersPage', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -263,6 +348,15 @@ describe('ClustersPage', () => {
         clusterId: 'cluster-1',
         taskId: 'task-delete-1',
         taskStatus: 'PENDING',
+      }),
+    );
+    mockedListClusterDiagnoses.mockResolvedValue(envelope(diagnosisList()));
+    mockedGetDiagnosis.mockResolvedValue(envelope(diagnosisDetail()));
+    mockedSubmitDiagnosis.mockResolvedValue(
+      envelope({
+        diagnosisId: 'diag-submit-1',
+        taskId: 'task-diagnosis-submit-1',
+        status: 'PENDING',
       }),
     );
   });
@@ -911,6 +1005,258 @@ describe('ClustersPage', () => {
     expect(onOpenTask).toHaveBeenCalledWith('detail-task-1');
   });
 
+  it('shows diagnosis tab and loads the first history page only after opening it', async () => {
+    render(<ClustersPage />);
+    await screen.findByText('ch-prod-olap');
+    fireEvent.click(screen.getByRole('button', { name: '查看详情' }));
+    await screen.findByRole('heading', { name: 'ch-prod-olap' });
+
+    expect(screen.getByRole('tab', { name: '健康诊断' })).toBeInTheDocument();
+    expect(mockedListClusterDiagnoses).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('tab', { name: '健康诊断' }));
+
+    expect(await screen.findByRole('heading', { name: '健康诊断' })).toBeInTheDocument();
+    expect(mockedListClusterDiagnoses).toHaveBeenCalledWith('cluster-1', {
+      page: 1,
+      size: 20,
+    });
+    expect(screen.getByRole('button', { name: /查看诊断 diag-1/ }))
+      .toBeInTheDocument();
+    expect(screen.getByText('完成')).toBeInTheDocument();
+    expect(screen.getByText('需关注')).toBeInTheDocument();
+    expect(mockedGetDiagnosis).not.toHaveBeenCalled();
+  });
+
+  it('renders diagnosis loading, empty, refresh, and pagination states without detail N+1 requests', async () => {
+    let resolveList: (
+      value: Awaited<ReturnType<typeof listClusterDiagnoses>>,
+    ) => void = () => undefined;
+    mockedListClusterDiagnoses.mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveList = resolve;
+      }),
+    );
+    render(<ClustersPage />);
+    await screen.findByText('ch-prod-olap');
+    fireEvent.click(screen.getByRole('button', { name: '查看详情' }));
+    await screen.findByRole('heading', { name: 'ch-prod-olap' });
+    fireEvent.click(screen.getByRole('tab', { name: '健康诊断' }));
+
+    expect(screen.getByText('正在加载诊断历史')).toBeInTheDocument();
+    resolveList(envelope(diagnosisList({ items: [], total: 0 })));
+    expect(await screen.findByText('暂无诊断历史')).toBeInTheDocument();
+    expect(mockedGetDiagnosis).not.toHaveBeenCalled();
+
+    mockedListClusterDiagnoses.mockResolvedValueOnce(
+      envelope(diagnosisList({ total: 45, page: 1 })),
+    );
+    fireEvent.click(screen.getByRole('button', { name: '刷新诊断历史' }));
+    await waitFor(() =>
+      expect(mockedListClusterDiagnoses).toHaveBeenLastCalledWith('cluster-1', {
+        page: 1,
+        size: 20,
+      }),
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: '下一页' }));
+    await waitFor(() =>
+      expect(mockedListClusterDiagnoses).toHaveBeenLastCalledWith('cluster-1', {
+        page: 2,
+        size: 20,
+      }),
+    );
+  });
+
+  it('loads diagnosis detail on demand and safely renders evidence', async () => {
+    render(<ClustersPage />);
+    await screen.findByText('ch-prod-olap');
+    fireEvent.click(screen.getByRole('button', { name: '查看详情' }));
+    await screen.findByRole('heading', { name: 'ch-prod-olap' });
+    fireEvent.click(screen.getByRole('tab', { name: '健康诊断' }));
+    await screen.findByRole('button', { name: /查看诊断 diag-1/ });
+
+    fireEvent.click(screen.getByRole('button', { name: /查看诊断 diag-1/ }));
+
+    expect(await screen.findByText('诊断详情')).toBeInTheDocument();
+    expect(mockedGetDiagnosis).toHaveBeenCalledWith('diag-1');
+    expect(screen.getByText('ClickHouse 连通性')).toBeInTheDocument();
+    expect(screen.getByText('Pod 就绪')).toBeInTheDocument();
+    expect(screen.getAllByText('-').length).toBeGreaterThan(0);
+    expect(screen.getByText(/system\.replicas/u)).toBeInTheDocument();
+    expect(screen.queryByText(/jdbc:|token=abc|password|Secret data|raw external/u))
+      .not.toBeInTheDocument();
+    expect(document.querySelector('[dangerouslySetInnerHTML]')).toBeNull();
+  });
+
+  it('submits diagnosis for RUNNING clusters and opens task detail without fake progress', async () => {
+    const onOpenTask = vi.fn();
+    render(<ClustersPage onOpenTask={onOpenTask} />);
+    await screen.findByText('ch-prod-olap');
+    fireEvent.click(screen.getByRole('button', { name: '查看详情' }));
+    await screen.findByRole('heading', { name: 'ch-prod-olap' });
+    fireEvent.click(screen.getByRole('tab', { name: '健康诊断' }));
+    await screen.findByRole('button', { name: /查看诊断 diag-1/ });
+
+    fireEvent.click(screen.getByRole('button', { name: '发起诊断' }));
+
+    await waitFor(() => expect(mockedSubmitDiagnosis).toHaveBeenCalledWith('cluster-1'));
+    await waitFor(() =>
+      expect(onOpenTask).toHaveBeenCalledWith('task-diagnosis-submit-1'),
+    );
+    expect(screen.queryByText(/诊断任务进度|当前步骤|任务步骤/u))
+      .not.toBeInTheDocument();
+  });
+
+  it('disables diagnosis submit and refresh actions while submit is pending', async () => {
+    mockedSubmitDiagnosis.mockReturnValue(new Promise(() => undefined));
+    render(<ClustersPage onOpenTask={vi.fn()} />);
+    await screen.findByText('ch-prod-olap');
+    fireEvent.click(screen.getByRole('button', { name: '查看详情' }));
+    await screen.findByRole('heading', { name: 'ch-prod-olap' });
+    fireEvent.click(screen.getByRole('tab', { name: '健康诊断' }));
+    await screen.findByRole('button', { name: /查看诊断 diag-1/ });
+
+    fireEvent.click(screen.getByRole('button', { name: '发起诊断' }));
+
+    expect(screen.getByRole('button', { name: '发起诊断' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: '刷新诊断历史' })).toBeDisabled();
+  });
+
+  it('hides submit diagnosis when the cluster is not RUNNING', async () => {
+    mockedGetCluster.mockResolvedValue(
+      envelope(clusterDetail({ lifecyclePhase: 'CREATE_FAILED' })),
+    );
+    render(<ClustersPage onOpenTask={vi.fn()} />);
+    await screen.findByText('ch-prod-olap');
+    fireEvent.click(screen.getByRole('button', { name: '查看详情' }));
+    await screen.findByRole('heading', { name: 'ch-prod-olap' });
+    fireEvent.click(screen.getByRole('tab', { name: '健康诊断' }));
+
+    expect(await screen.findByRole('button', { name: /查看诊断 diag-1/ }))
+      .toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '发起诊断' })).not.toBeInTheDocument();
+  });
+
+  it('hides submit diagnosis when task handoff is unavailable', async () => {
+    mockedGetCluster.mockResolvedValue(envelope(clusterDetail({ lifecyclePhase: 'RUNNING' })));
+    render(<ClustersPage />);
+    await screen.findByText('ch-prod-olap');
+    fireEvent.click(screen.getByRole('button', { name: '查看详情' }));
+    await screen.findByRole('heading', { name: 'ch-prod-olap' });
+    fireEvent.click(screen.getByRole('tab', { name: '健康诊断' }));
+
+    expect(await screen.findByRole('button', { name: /查看诊断 diag-1/ }))
+      .toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '发起诊断' })).not.toBeInTheDocument();
+  });
+
+  it.each(['-404101', '-409101', '-409106', '-620'])(
+    'keeps diagnosis history and detail visible when submit fails with %s',
+    async (returnCode) => {
+    mockedSubmitDiagnosis.mockRejectedValue(
+      apiError({
+        returnCode,
+        tid: 'tid-999-dddddddddddddddddddddddddddddddd',
+        message: '已有其它 active task raw response body stack',
+        returnMessage: { message: '已有其它 active task raw response body stack' },
+      }),
+    );
+    render(<ClustersPage onOpenTask={vi.fn()} />);
+    await screen.findByText('ch-prod-olap');
+    fireEvent.click(screen.getByRole('button', { name: '查看详情' }));
+    await screen.findByRole('heading', { name: 'ch-prod-olap' });
+    fireEvent.click(screen.getByRole('tab', { name: '健康诊断' }));
+    await screen.findByRole('button', { name: /查看诊断 diag-1/ });
+    fireEvent.click(screen.getByRole('button', { name: /查看诊断 diag-1/ }));
+    await screen.findByText('诊断详情');
+
+    fireEvent.click(screen.getByRole('button', { name: '发起诊断' }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(returnCode);
+    expect(alert).toHaveTextContent('tid-999-dddddddddddddddddddddddddddddddd');
+    expect(alert).not.toHaveTextContent(/raw response body|stack/u);
+    expect(screen.getByRole('button', { name: /查看诊断 diag-1/ }))
+      .toBeInTheDocument();
+    expect(screen.getByText('诊断详情')).toBeInTheDocument();
+    },
+  );
+
+  it.each(['-404101', '-620'])(
+    'shows diagnosis list error %s while keeping the tab frame',
+    async (returnCode) => {
+      mockedListClusterDiagnoses.mockRejectedValue(
+        apiError({
+          returnCode,
+          tid: 'tid-999-eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee',
+        }),
+      );
+      render(<ClustersPage />);
+      await screen.findByText('ch-prod-olap');
+      fireEvent.click(screen.getByRole('button', { name: '查看详情' }));
+      await screen.findByRole('heading', { name: 'ch-prod-olap' });
+      fireEvent.click(screen.getByRole('tab', { name: '健康诊断' }));
+
+      const alert = await screen.findByRole('alert');
+      expect(alert).toHaveTextContent(returnCode);
+      expect(screen.getByRole('heading', { name: '健康诊断' })).toBeInTheDocument();
+    },
+  );
+
+  it('shows diagnosis detail -404105 error while preserving history', async () => {
+    mockedGetDiagnosis.mockRejectedValue(
+      apiError({
+        returnCode: '-404105',
+        tid: 'tid-999-ffffffffffffffffffffffffffffffff',
+      }),
+    );
+    render(<ClustersPage />);
+    await screen.findByText('ch-prod-olap');
+    fireEvent.click(screen.getByRole('button', { name: '查看详情' }));
+    await screen.findByRole('heading', { name: 'ch-prod-olap' });
+    fireEvent.click(screen.getByRole('tab', { name: '健康诊断' }));
+    await screen.findByRole('button', { name: /查看诊断 diag-1/ });
+
+    fireEvent.click(screen.getByRole('button', { name: /查看诊断 diag-1/ }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('-404105');
+    expect(screen.getByRole('button', { name: /查看诊断 diag-1/ }))
+      .toBeInTheDocument();
+  });
+
+  it('does not route stale diagnosis submit response after the page unmounts', async () => {
+    let resolveSubmit: (
+      value: Awaited<ReturnType<typeof submitDiagnosis>>,
+    ) => void = () => undefined;
+    mockedSubmitDiagnosis.mockReturnValue(
+      new Promise((resolve) => {
+        resolveSubmit = resolve;
+      }),
+    );
+    const onOpenTask = vi.fn();
+    const { unmount } = render(<ClustersPage onOpenTask={onOpenTask} />);
+    await screen.findByText('ch-prod-olap');
+    fireEvent.click(screen.getByRole('button', { name: '查看详情' }));
+    await screen.findByRole('heading', { name: 'ch-prod-olap' });
+    fireEvent.click(screen.getByRole('tab', { name: '健康诊断' }));
+    await screen.findByRole('button', { name: /查看诊断 diag-1/ });
+    fireEvent.click(screen.getByRole('button', { name: '发起诊断' }));
+
+    unmount();
+    resolveSubmit(
+      envelope({
+        diagnosisId: 'diag-submit-1',
+        taskId: 'task-diagnosis-submit-1',
+        status: 'PENDING',
+      }),
+    );
+    await Promise.resolve();
+
+    expect(onOpenTask).not.toHaveBeenCalled();
+  });
+
   it('shows dash for missing or non-numeric readiness evidence', async () => {
     mockedGetCluster.mockResolvedValue(
       envelope(
@@ -1005,7 +1351,6 @@ describe('ClustersPage', () => {
     fireEvent.click(screen.getByRole('button', { name: '查看详情' }));
     await screen.findByRole('heading', { name: 'ch-prod-olap' });
 
-    expect(screen.queryByRole('tab', { name: '健康诊断' })).not.toBeInTheDocument();
     expect(screen.queryByRole('tab', { name: '监控指标' })).not.toBeInTheDocument();
     expect(screen.queryByRole('tab', { name: '运维操作' })).not.toBeInTheDocument();
     expect(screen.queryByRole('tab', { name: '凭据' })).not.toBeInTheDocument();
