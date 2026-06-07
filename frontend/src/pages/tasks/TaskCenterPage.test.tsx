@@ -140,6 +140,28 @@ describe('TaskCenterPage', () => {
     expect(mockedGetTask).not.toHaveBeenCalled();
   });
 
+  it('redacts task list failure reasons before rendering them', async () => {
+    mockedListTasks.mockResolvedValue(
+      envelope(
+        taskList({
+          items: [
+            {
+              ...taskList().items[0],
+              failureReason:
+                'JDBC URL jdbc:clickhouse://user:pw@host:9000/default; select * from system.users',
+            },
+          ],
+        }),
+      ),
+    );
+
+    render(<TaskCenterPage routeIntent={null} />);
+
+    expect(await screen.findByText('[已脱敏]')).toBeInTheDocument();
+    expect(screen.queryByText(/jdbc:|system\.users|select \*/iu))
+      .not.toBeInTheDocument();
+  });
+
   it('keeps the list frame visible for loading, empty, and error states', async () => {
     mockedListTasks.mockReturnValueOnce(new Promise(() => undefined));
     const { rerender } = render(<TaskCenterPage routeIntent={null} />);
@@ -238,6 +260,31 @@ describe('TaskCenterPage', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '返回列表' }));
     expect(screen.getByLabelText('任务类型')).toHaveValue('HEALTH_DIAGNOSIS');
+  });
+
+  it('redacts detail and step failure reasons before rendering them', async () => {
+    mockedGetTask.mockResolvedValueOnce(
+      envelope(
+        taskDetail({
+          failureReason: 'delete from system.parts where active = 0',
+          steps: [
+            {
+              ...taskDetail().steps[0],
+              failureReason: 'jdbc:clickhouse://user:pw@host:9000/default',
+              result: { message: 'safe' },
+            },
+          ],
+        }),
+      ),
+    );
+
+    render(<TaskCenterPage routeIntent={{ taskId: 'task-1', nonce: 1 }} />);
+
+    expect((await screen.findAllByText('[已脱敏]')).length).toBeGreaterThanOrEqual(
+      2,
+    );
+    expect(screen.queryByText(/delete from|system\.parts|jdbc:/iu))
+      .not.toBeInTheDocument();
   });
 
   it('polls active task detail every three seconds and stops for terminal status', async () => {

@@ -92,8 +92,12 @@ export function ClustersPage({
   }
 
   async function handleSubmitDelete(target: DeleteClusterTarget) {
+    if (onOpenTask === undefined) {
+      return;
+    }
+
     const result = await deleteCluster(target.id);
-    onOpenTask?.(result.returnMessage.taskId);
+    onOpenTask(result.returnMessage.taskId);
   }
 
   const deleteDialog =
@@ -117,7 +121,9 @@ export function ClustersPage({
           clusterId={clusterId}
           onBack={() => setView('list')}
           onOpenTask={onOpenTask}
-          onRequestDelete={handleRequestDelete}
+          onRequestDelete={
+            onOpenTask === undefined ? undefined : handleRequestDelete
+          }
           onTabChange={setActiveTab}
         />
         {deleteDialog}
@@ -138,7 +144,11 @@ export function ClustersPage({
     <>
       <ClusterListPage
         listState={listState}
-        onOpenCreate={() => setView('create')}
+        onOpenCreate={() => {
+          if (onOpenTask !== undefined) {
+            setView('create');
+          }
+        }}
         onOpenDetail={(nextClusterId) => {
           setClusterId(nextClusterId);
           setActiveTab('overview');
@@ -157,7 +167,9 @@ export function ClustersPage({
           setPage(1);
           setReloadKey((current) => current + 1);
         }}
-        onRequestDelete={handleRequestDelete}
+        onRequestDelete={
+          onOpenTask === undefined ? undefined : handleRequestDelete
+        }
         onReset={() => {
           setListState({ status: 'loading' });
           setDraftKeyword('');
@@ -171,6 +183,7 @@ export function ClustersPage({
         onUpdateDraftPhase={setDraftPhase}
         query={query}
         queryDraft={{ keyword: draftKeyword, phase: draftPhase }}
+        taskHandoffAvailable={onOpenTask !== undefined}
       />
       {deleteDialog}
     </>

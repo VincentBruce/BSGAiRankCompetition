@@ -1,4 +1,5 @@
 import type { ApiClientError } from '../api/apiErrors';
+import { sanitizePlainTextValue } from '../pages/tasks/safeJsonDisplay';
 
 const errorTitleByCode = new Map<string, string>([
   ['-400001', '请求参数需要调整'],
@@ -8,9 +9,6 @@ const errorTitleByCode = new Map<string, string>([
   ['-415001', '媒体类型不支持'],
   ['-620', '系统暂时不可用'],
 ]);
-
-const unsafeTextPattern =
-  /password|secret|token|kubeconfig|stack|rawBody|BEGIN PRIVATE KEY|jdbc:|select\s+/iu;
 
 interface AppErrorBannerProps {
   error: ApiClientError | null;
@@ -24,7 +22,7 @@ export function AppErrorBanner({ error }: AppErrorBannerProps) {
   const title =
     (error.returnCode !== null && errorTitleByCode.get(error.returnCode)) ??
     titleByKind(error.kind);
-  const safeMessage = isSafeText(error.message) ? error.message : null;
+  const safeMessage = sanitizePlainTextValue(error.message);
 
   return (
     <section className="error-banner" role="alert">
@@ -56,8 +54,4 @@ function titleByKind(kind: ApiClientError['kind']): string {
   }
 
   return '请求失败';
-}
-
-function isSafeText(value: string): boolean {
-  return !unsafeTextPattern.test(value);
 }

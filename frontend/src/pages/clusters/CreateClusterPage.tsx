@@ -54,13 +54,18 @@ export function CreateClusterPage({
       return;
     }
 
+    if (onOpenTask === undefined) {
+      setSubmitError(null);
+      return;
+    }
+
     setIsSubmitting(true);
     setSubmitError(null);
 
     try {
       const result = await createCluster(toCreateClusterRequest(values));
       if (mountedRef.current) {
-        onOpenTask?.(result.returnMessage.taskId);
+        onOpenTask(result.returnMessage.taskId);
       }
     } catch (error: unknown) {
       if (mountedRef.current) {
@@ -222,7 +227,14 @@ export function CreateClusterPage({
 
         <div className="form-actions">
           <span className="subtle">前端仅提交请求，进度由任务详情承接。</span>
-          <button className="btn primary" disabled={isSubmitting} type="submit">
+          {onOpenTask === undefined ? (
+            <span className="field-hint">任务详情入口不可用</span>
+          ) : null}
+          <button
+            className="btn primary"
+            disabled={isSubmitting || onOpenTask === undefined}
+            type="submit"
+          >
             创建并查看进度
           </button>
         </div>

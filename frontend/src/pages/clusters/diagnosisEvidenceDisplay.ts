@@ -14,6 +14,7 @@ export function formatDiagnosisEvidenceValue(
 ): string {
   return formatSafeJsonValue(
     value === undefined ? null : applyDiagnosisEvidenceGuard(value),
+    { redactPlainText: true },
   );
 }
 

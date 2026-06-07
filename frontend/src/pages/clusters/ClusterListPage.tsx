@@ -42,6 +42,7 @@ interface ClusterListPageProps {
   onOpenDetail: (clusterId: string) => void;
   onOpenTask?: (taskId: string) => void;
   onRequestDelete?: (target: DeleteClusterTarget) => void;
+  taskHandoffAvailable: boolean;
 }
 
 export function ClusterListPage({
@@ -57,6 +58,7 @@ export function ClusterListPage({
   onRequestDelete,
   onUpdateDraftKeyword,
   onUpdateDraftPhase,
+  taskHandoffAvailable,
 }: ClusterListPageProps) {
   const totalPages = useMemo(() => {
     if (listState.status !== 'success') {
@@ -74,9 +76,17 @@ export function ClusterListPage({
           <h1>ClickHouse 集群</h1>
         </div>
         <div className="page-head-actions">
-          <button className="btn primary" onClick={onOpenCreate} type="button">
+          <button
+            className="btn primary"
+            disabled={!taskHandoffAvailable}
+            onClick={onOpenCreate}
+            type="button"
+          >
             创建集群
           </button>
+          {!taskHandoffAvailable ? (
+            <span className="field-hint">任务详情入口不可用</span>
+          ) : null}
         </div>
       </div>
 

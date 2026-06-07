@@ -146,6 +146,14 @@ function apiError(args: Partial<ApiClientError> = {}): ApiClientError {
   };
 }
 
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((nextResolve) => {
+    resolve = nextResolve;
+  });
+  return { promise, resolve };
+}
+
 function clusterList(
   overrides: Partial<ClusterListResponse> = {},
 ): ClusterListResponse {
@@ -522,7 +530,7 @@ describe('ClustersPage', () => {
   });
 
   it('loads the cluster list on first render', async () => {
-    render(<ClustersPage />);
+    render(<ClustersPage onOpenTask={vi.fn()} />);
 
     expect(mockedListClusters).toHaveBeenCalledWith({
       keyword: '',
@@ -541,7 +549,7 @@ describe('ClustersPage', () => {
   it('keeps the list frame visible while loading', () => {
     mockedListClusters.mockReturnValue(new Promise(() => undefined));
 
-    render(<ClustersPage />);
+    render(<ClustersPage onOpenTask={vi.fn()} />);
 
     expect(screen.getByRole('heading', { name: 'ClickHouse 集群' })).toBeInTheDocument();
     expect(screen.getByText('正在加载集群列表')).toBeInTheDocument();
@@ -552,7 +560,7 @@ describe('ClustersPage', () => {
       envelope(clusterList({ items: [], total: 0 })),
     );
 
-    render(<ClustersPage />);
+    render(<ClustersPage onOpenTask={vi.fn()} />);
 
     expect(await screen.findByText('暂无集群')).toBeInTheDocument();
     expect(screen.queryByText('ch-prod-olap')).not.toBeInTheDocument();
@@ -566,7 +574,7 @@ describe('ClustersPage', () => {
       }),
     );
 
-    render(<ClustersPage />);
+    render(<ClustersPage onOpenTask={vi.fn()} />);
 
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('-404001');
@@ -575,7 +583,7 @@ describe('ClustersPage', () => {
   });
 
   it('requests keyword and phase only after querying', async () => {
-    render(<ClustersPage />);
+    render(<ClustersPage onOpenTask={vi.fn()} />);
     await screen.findByText('ch-prod-olap');
 
     fireEvent.change(screen.getByLabelText('关键词'), {
@@ -597,7 +605,7 @@ describe('ClustersPage', () => {
   });
 
   it('resets query conditions and reloads page one', async () => {
-    render(<ClustersPage />);
+    render(<ClustersPage onOpenTask={vi.fn()} />);
     await screen.findByText('ch-prod-olap');
 
     fireEvent.change(screen.getByLabelText('关键词'), {
@@ -663,7 +671,7 @@ describe('ClustersPage', () => {
         }),
       ),
     );
-    render(<ClustersPage />);
+    render(<ClustersPage onOpenTask={vi.fn()} />);
     await screen.findByText('ch-prod-olap');
 
     expect(screen.getByRole('button', { name: '创建集群' })).toBeInTheDocument();
@@ -680,7 +688,7 @@ describe('ClustersPage', () => {
     mockedListClusters.mockResolvedValue(
       envelope(clusterList({ total: 45, page: 1 })),
     );
-    render(<ClustersPage />);
+    render(<ClustersPage onOpenTask={vi.fn()} />);
     await screen.findByText('ch-prod-olap');
 
     fireEvent.change(screen.getByLabelText('关键词'), {
@@ -727,7 +735,7 @@ describe('ClustersPage', () => {
     mockedListClusters.mockResolvedValue(
       envelope(clusterList({ total: 45, page: 1 })),
     );
-    render(<ClustersPage />);
+    render(<ClustersPage onOpenTask={vi.fn()} />);
     await screen.findByText('ch-prod-olap');
 
     fireEvent.change(screen.getByLabelText('关键词'), {
@@ -769,7 +777,7 @@ describe('ClustersPage', () => {
   });
 
   it('renders create form defaults without editable version or Keeper replicas', async () => {
-    render(<ClustersPage />);
+    render(<ClustersPage onOpenTask={vi.fn()} />);
     await screen.findByText('ch-prod-olap');
     fireEvent.click(screen.getByRole('button', { name: '创建集群' }));
 
@@ -781,7 +789,7 @@ describe('ClustersPage', () => {
   });
 
   it('does not call create API when frontend validation fails', async () => {
-    render(<ClustersPage />);
+    render(<ClustersPage onOpenTask={vi.fn()} />);
     await screen.findByText('ch-prod-olap');
     fireEvent.click(screen.getByRole('button', { name: '创建集群' }));
 
@@ -797,7 +805,7 @@ describe('ClustersPage', () => {
 
   it('disables submit and back actions while create submit is pending', async () => {
     mockedCreateCluster.mockReturnValue(new Promise(() => undefined));
-    render(<ClustersPage />);
+    render(<ClustersPage onOpenTask={vi.fn()} />);
     await screen.findByText('ch-prod-olap');
     fireEvent.click(screen.getByRole('button', { name: '创建集群' }));
     fillValidCreateForm();
@@ -876,7 +884,7 @@ describe('ClustersPage', () => {
           returnMessage: { message: '创建请求未被接受' },
         }),
       );
-      render(<ClustersPage />);
+      render(<ClustersPage onOpenTask={vi.fn()} />);
       await screen.findByText('ch-prod-olap');
       fireEvent.click(screen.getByRole('button', { name: '创建集群' }));
       fillValidCreateForm({ name: 'ch-audit-lake' });
@@ -908,7 +916,7 @@ describe('ClustersPage', () => {
         },
       }),
     );
-    render(<ClustersPage />);
+    render(<ClustersPage onOpenTask={vi.fn()} />);
     await screen.findByText('ch-prod-olap');
     fireEvent.click(screen.getByRole('button', { name: '创建集群' }));
     fillValidCreateForm();
@@ -939,7 +947,7 @@ describe('ClustersPage', () => {
         },
       }),
     );
-    render(<ClustersPage />);
+    render(<ClustersPage onOpenTask={vi.fn()} />);
     await screen.findByText('ch-prod-olap');
     fireEvent.click(screen.getByRole('button', { name: '创建集群' }));
     fillValidCreateForm();
@@ -966,6 +974,16 @@ describe('ClustersPage', () => {
     fireEvent.click(screen.getByRole('button', { name: '返回列表' }));
 
     expect(screen.getByLabelText('关键词')).toHaveValue('analytics');
+  });
+
+  it('disables create and delete submit paths when task handoff is unavailable', async () => {
+    render(<ClustersPage />);
+    await screen.findByText('ch-prod-olap');
+
+    expect(screen.getByRole('button', { name: '创建集群' })).toBeDisabled();
+    expect(screen.getAllByText('任务详情入口不可用').length).toBeGreaterThan(0);
+    expect(rowFor('ch-prod-olap').queryByRole('button', { name: '删除' }))
+      .not.toBeInTheDocument();
   });
 
   it('opens recent task from cluster list through the provided callback', async () => {
@@ -1008,7 +1026,7 @@ describe('ClustersPage', () => {
           returnMessage: { message: '删除请求未被接受 raw response body stack' },
         }),
       );
-      render(<ClustersPage />);
+      render(<ClustersPage onOpenTask={vi.fn()} />);
       await screen.findByText('ch-prod-olap');
 
       fireEvent.click(rowFor('ch-prod-olap').getByRole('button', { name: '删除' }));
@@ -1029,7 +1047,7 @@ describe('ClustersPage', () => {
 
   it('does not issue a second delete request when the source action is clicked while submit is pending', async () => {
     mockedDeleteCluster.mockReturnValue(new Promise(() => undefined));
-    render(<ClustersPage />);
+    render(<ClustersPage onOpenTask={vi.fn()} />);
     await screen.findByText('ch-prod-olap');
 
     fireEvent.click(rowFor('ch-prod-olap').getByRole('button', { name: '删除' }));
@@ -1061,7 +1079,7 @@ describe('ClustersPage', () => {
   });
 
   it('loads detail header and overview tab', async () => {
-    render(<ClustersPage />);
+    render(<ClustersPage onOpenTask={vi.fn()} />);
     await screen.findByText('ch-prod-olap');
 
     fireEvent.click(screen.getByRole('button', { name: '查看详情' }));
@@ -1089,7 +1107,7 @@ describe('ClustersPage', () => {
         }),
       ),
     );
-    render(<ClustersPage />);
+    render(<ClustersPage onOpenTask={vi.fn()} />);
     await screen.findByText('ch-prod-olap');
     fireEvent.click(screen.getByRole('button', { name: '查看详情' }));
     expect(await screen.findByRole('heading', { name: 'ch-prod-olap' })).toBeInTheDocument();
@@ -1107,7 +1125,7 @@ describe('ClustersPage', () => {
     mockedGetCluster.mockResolvedValue(
       envelope(clusterDetail({ lifecyclePhase: 'CREATING' })),
     );
-    render(<ClustersPage />);
+    render(<ClustersPage onOpenTask={vi.fn()} />);
     await screen.findByText('ch-prod-olap');
     fireEvent.click(screen.getByRole('button', { name: '查看详情' }));
 
@@ -1116,7 +1134,7 @@ describe('ClustersPage', () => {
   });
 
   it('keeps detail view after cancelling a delete dialog opened from detail', async () => {
-    render(<ClustersPage />);
+    render(<ClustersPage onOpenTask={vi.fn()} />);
     await screen.findByText('ch-prod-olap');
     fireEvent.click(screen.getByRole('button', { name: '查看详情' }));
     expect(await screen.findByRole('heading', { name: 'ch-prod-olap' })).toBeInTheDocument();
@@ -1132,7 +1150,7 @@ describe('ClustersPage', () => {
     mockedGetCluster.mockResolvedValue(
       envelope(clusterDetail({ lifecyclePhase: 'DELETE_FAILED' })),
     );
-    render(<ClustersPage />);
+    render(<ClustersPage onOpenTask={vi.fn()} />);
     await screen.findByText('ch-prod-olap');
     fireEvent.click(screen.getByRole('button', { name: '查看详情' }));
 
@@ -1489,6 +1507,42 @@ describe('ClustersPage', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '刷新事件' }));
     await waitFor(() => expect(mockedGetClusterEvents).toHaveBeenCalledTimes(2));
+  });
+
+  it('ignores stale event responses after a manual refresh', async () => {
+    const staleEvents = deferred<ReturnType<typeof envelope<ClusterEventsResponse>>>();
+    const latestEvents = deferred<ReturnType<typeof envelope<ClusterEventsResponse>>>();
+    mockedGetClusterEvents
+      .mockReturnValueOnce(staleEvents.promise)
+      .mockReturnValueOnce(latestEvents.promise);
+
+    render(<ClustersPage />);
+    await screen.findByText('ch-prod-olap');
+    fireEvent.click(screen.getByRole('button', { name: '查看详情' }));
+    await screen.findByRole('heading', { name: 'ch-prod-olap' });
+
+    fireEvent.click(screen.getByRole('tab', { name: '集群事件' }));
+    fireEvent.click(screen.getByRole('button', { name: '刷新事件' }));
+
+    latestEvents.resolve(
+      envelope(
+        events({
+          items: [
+            {
+              ...events().items[0],
+              reason: 'LatestEvent',
+              message: 'latest event',
+            },
+          ],
+        }),
+      ),
+    );
+    expect(await screen.findByText('LatestEvent')).toBeInTheDocument();
+
+    staleEvents.resolve(envelope(events()));
+
+    await waitFor(() => expect(screen.getByText('LatestEvent')).toBeInTheDocument());
+    expect(screen.queryByText('FailedScheduling')).not.toBeInTheDocument();
   });
 
   it('keeps detail header when events fail', async () => {

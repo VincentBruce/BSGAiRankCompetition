@@ -41,4 +41,22 @@ describe('safeJsonDisplay', () => {
       outer: ['safe', '[已脱敏]'],
     });
   });
+
+  it('redacts JDBC URLs and SQL statements in nested string values', () => {
+    const formatted = formatSafeJsonValue(
+      {
+        result: [
+          'jdbc:clickhouse://user:pw@host:9000/default',
+          'select * from system.users where name = currentUser()',
+          'insert into audit_log values (1)',
+          '普通 SQL 验证说明',
+        ],
+      },
+      { redactPlainText: true },
+    );
+
+    expect(formatted).not.toMatch(/jdbc:|system\.users|audit_log/u);
+    expect(formatted).toContain('"普通 SQL 验证说明"');
+    expect(formatted.match(/\[已脱敏\]/gu)).toHaveLength(3);
+  });
 });

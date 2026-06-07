@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from 'react';
 
 import type { ApiClientError } from '../../api/apiErrors';
 import { createNetworkError, isApiClientError } from '../../api/apiErrors';
@@ -26,48 +33,66 @@ export function TaskDetailPage({
   taskId,
 }: TaskDetailPageProps) {
   const [detail, setDetail] = useState<TaskDetailResponse | null>(null);
-  const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<ApiClientError | null>(null);
+  const isMountedRef = useRef(true);
+  const requestIdRef = useRef(0);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      requestIdRef.current += 1;
+    };
+  }, []);
 
   const refreshDetail = useCallback(() => {
+    const requestId = requestIdRef.current + 1;
+    requestIdRef.current = requestId;
     setRefreshing(true);
     getTask(taskId)
       .then((result) => {
-        setDetail(result.returnMessage);
-        setError(null);
-      })
-      .catch((nextError: unknown) => {
-        setError(normalizeApiError(nextError));
-      })
-      .finally(() => {
-        setRefreshing(false);
-      });
-  }, [taskId]);
-
-  useEffect(() => {
-    let cancelled = false;
-
-    getTask(taskId)
-      .then((result) => {
-        if (!cancelled) {
+        if (isCurrentRequest(isMountedRef, requestIdRef, requestId)) {
           setDetail(result.returnMessage);
           setError(null);
         }
       })
       .catch((nextError: unknown) => {
-        if (!cancelled) {
+        if (isCurrentRequest(isMountedRef, requestIdRef, requestId)) {
           setError(normalizeApiError(nextError));
         }
       })
       .finally(() => {
-        if (!cancelled) {
-          setLoading(false);
+        if (isCurrentRequest(isMountedRef, requestIdRef, requestId)) {
+          setRefreshing(false);
+        }
+      });
+  }, [taskId]);
+
+  useEffect(() => {
+    const requestId = requestIdRef.current + 1;
+    requestIdRef.current = requestId;
+
+    getTask(taskId)
+      .then((result) => {
+        if (isCurrentRequest(isMountedRef, requestIdRef, requestId)) {
+          setDetail(result.returnMessage);
+          setError(null);
+        }
+      })
+      .catch((nextError: unknown) => {
+        if (isCurrentRequest(isMountedRef, requestIdRef, requestId)) {
+          setError(normalizeApiError(nextError));
+        }
+      })
+      .finally(() => {
+        if (isCurrentRequest(isMountedRef, requestIdRef, requestId)) {
+          setRefreshing(false);
         }
       });
 
     return () => {
-      cancelled = true;
+      requestIdRef.current += 1;
     };
   }, [taskId]);
 
@@ -85,7 +110,7 @@ export function TaskDetailPage({
     };
   }, [detail, refreshDetail]);
 
-  if (loading && detail === null) {
+  if (detail === null && error === null) {
     return (
       <section className="page-panel task-page">
         <button className="btn" onClick={onBack} type="button">
@@ -177,4 +202,12 @@ function SummaryItem({
 
 function normalizeApiError(error: unknown): ApiClientError {
   return isApiClientError(error) ? error : createNetworkError();
+}
+
+function isCurrentRequest(
+  isMountedRef: RefObject<boolean>,
+  requestIdRef: RefObject<number>,
+  requestId: number,
+): boolean {
+  return isMountedRef.current && requestIdRef.current === requestId;
 }

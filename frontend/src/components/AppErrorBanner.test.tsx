@@ -52,4 +52,19 @@ describe('AppErrorBanner', () => {
     expect(screen.queryByText(/token/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/kubeconfig/i)).not.toBeInTheDocument();
   });
+
+  it('does not render SQL text from backend error messages', () => {
+    const error: ApiClientError = {
+      kind: 'BACKEND_ERROR',
+      returnCode: '-620',
+      tid: 'tid-999-fedcba9876543210fedcba9876543210',
+      message: 'insert into audit_log values (1)',
+      returnMessage: { message: 'insert into audit_log values (1)' },
+    };
+
+    render(<AppErrorBanner error={error} />);
+
+    expect(screen.getByRole('alert')).toHaveTextContent('系统暂时不可用');
+    expect(screen.getByRole('alert')).not.toHaveTextContent(/insert|audit_log/iu);
+  });
 });

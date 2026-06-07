@@ -241,6 +241,7 @@ function RollingRestartConfirmDialog({
     <div className="modal-backdrop">
       <section
         aria-labelledby="rolling-restart-confirm-title"
+        aria-modal="true"
         className="modal-card"
         role="dialog"
       >
@@ -295,6 +296,7 @@ function ScaleUpConfirmDialog({
     <div className="modal-backdrop">
       <section
         aria-labelledby="scale-up-confirm-title"
+        aria-modal="true"
         className="modal-card"
         role="dialog"
       >

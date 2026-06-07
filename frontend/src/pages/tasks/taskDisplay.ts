@@ -1,5 +1,6 @@
 import type { TaskStepResponse } from '../../api/taskTypes';
 import type { DisplayValue } from '../clusters/clusterDisplay';
+import { sanitizePlainTextValue } from './safeJsonDisplay';
 
 const taskTypeMap = new Map<string, DisplayValue>([
   ['CREATE', { text: '创建集群', tone: 'neutral' }],
@@ -54,6 +55,10 @@ export function displayNullable(
 ): string {
   if (value === null || value === undefined || value === '') {
     return '-';
+  }
+
+  if (typeof value === 'string') {
+    return sanitizePlainTextValue(value);
   }
 
   return String(value);

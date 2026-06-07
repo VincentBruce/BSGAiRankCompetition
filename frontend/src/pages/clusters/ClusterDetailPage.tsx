@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from 'react';
 
 import type { ApiClientError } from '../../api/apiErrors';
 import { createNetworkError, isApiClientError } from '../../api/apiErrors';
@@ -58,6 +65,16 @@ export function ClusterDetailPage({
 }: ClusterDetailPageProps) {
   const [detailState, setDetailState] = useState<DetailState>({ status: 'loading' });
   const [eventsState, setEventsState] = useState<EventsState>({ status: 'idle' });
+  const isMountedRef = useRef(true);
+  const eventsRequestIdRef = useRef(0);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      eventsRequestIdRef.current += 1;
+    };
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -80,13 +97,19 @@ export function ClusterDetailPage({
   }, [clusterId]);
 
   const loadEvents = useCallback(() => {
+    const requestId = eventsRequestIdRef.current + 1;
+    eventsRequestIdRef.current = requestId;
     setEventsState({ status: 'loading' });
     getClusterEvents(clusterId, 50)
       .then((result) => {
-        setEventsState({ status: 'success', data: result.returnMessage });
+        if (isCurrentRequest(isMountedRef, eventsRequestIdRef, requestId)) {
+          setEventsState({ status: 'success', data: result.returnMessage });
+        }
       })
       .catch((error: unknown) => {
-        setEventsState({ status: 'error', error: normalizeApiError(error) });
+        if (isCurrentRequest(isMountedRef, eventsRequestIdRef, requestId)) {
+          setEventsState({ status: 'error', error: normalizeApiError(error) });
+        }
       });
   }, [clusterId]);
 
@@ -302,4 +325,12 @@ function TabButton({
 
 function normalizeApiError(error: unknown): ApiClientError {
   return isApiClientError(error) ? error : createNetworkError();
+}
+
+function isCurrentRequest(
+  isMountedRef: RefObject<boolean>,
+  requestIdRef: RefObject<number>,
+  requestId: number,
+): boolean {
+  return isMountedRef.current && requestIdRef.current === requestId;
 }

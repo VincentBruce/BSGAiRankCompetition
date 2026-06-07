@@ -45,7 +45,9 @@ export function TaskStepTable({ steps }: TaskStepTableProps) {
                 <td className="mono">{displayNullable(step.startedAt)}</td>
                 <td className="mono">{displayNullable(step.finishedAt)}</td>
                 <td>
-                  <pre className="safe-json">{formatSafeJsonValue(step.result)}</pre>
+                  <pre className="safe-json">
+                    {formatSafeJsonValue(step.result, { redactPlainText: true })}
+                  </pre>
                 </td>
               </tr>
             ))}
