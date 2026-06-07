@@ -46,7 +46,9 @@ export function CreateClusterPage({
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const validation = validateCreateClusterForm(values);
+    const submittedValues = readCreateClusterFormValues(event.currentTarget);
+    const validation = validateCreateClusterForm(submittedValues);
+    setValues(submittedValues);
     setErrors(validation.errors);
 
     if (!validation.isValid) {
@@ -63,7 +65,7 @@ export function CreateClusterPage({
     setSubmitError(null);
 
     try {
-      const result = await createCluster(toCreateClusterRequest(values));
+      const result = await createCluster(toCreateClusterRequest(submittedValues));
       if (mountedRef.current) {
         onOpenTask(result.returnMessage.taskId);
       }
@@ -241,6 +243,31 @@ export function CreateClusterPage({
       </form>
     </section>
   );
+}
+
+function readCreateClusterFormValues(form: HTMLFormElement): CreateClusterFormValues {
+  const data = new FormData(form);
+
+  return {
+    name: textValue(data, 'name'),
+    namespace: textValue(data, 'namespace'),
+    clickHouseReplicas: Number(textValue(data, 'clickHouseReplicas')),
+    clickHouseCpu: textValue(data, 'clickHouseCpu'),
+    clickHouseMemory: textValue(data, 'clickHouseMemory'),
+    clickHouseDiskSize: textValue(data, 'clickHouseDiskSize'),
+    storageClass: textValue(data, 'storageClass'),
+    monitoringEnabled: checkedValue(form, 'monitoringEnabled'),
+  };
+}
+
+function textValue(data: FormData, name: string): string {
+  const value = data.get(name);
+  return typeof value === 'string' ? value : '';
+}
+
+function checkedValue(form: HTMLFormElement, name: string): boolean {
+  const field = form.elements.namedItem(name);
+  return field instanceof HTMLInputElement ? field.checked : false;
 }
 
 function TextField({

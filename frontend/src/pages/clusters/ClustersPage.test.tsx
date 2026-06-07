@@ -876,6 +876,34 @@ describe('ClustersPage', () => {
     expect(screen.queryByText(/password|manifest|task params/iu)).not.toBeInTheDocument();
   });
 
+  it('submits browser-restored visible create values instead of stale empty state', async () => {
+    const onOpenTask = vi.fn();
+    render(<ClustersPage onOpenTask={onOpenTask} />);
+    await screen.findByText('ch-prod-olap');
+    fireEvent.click(screen.getByRole('button', { name: '创建集群' }));
+
+    setDisplayedInputValue('集群名称', 'ch-restored');
+    setDisplayedInputValue('所属环境', 'smoke');
+    setDisplayedInputValue('ClickHouse CPU (m)', '250');
+    setDisplayedInputValue('ClickHouse Memory (Gi)', '1');
+    setDisplayedInputValue('ClickHouse 数据盘大小 (Gi)', '1');
+
+    fireEvent.click(screen.getByRole('button', { name: '创建并查看进度' }));
+
+    await waitFor(() => expect(onOpenTask).toHaveBeenCalledWith('task-create-1'));
+    expect(mockedCreateCluster).toHaveBeenCalledWith({
+      name: 'ch-restored',
+      namespace: 'smoke',
+      clickHouseReplicas: 2,
+      clickHouseCpu: '250m',
+      clickHouseMemory: '1Gi',
+      clickHouseDiskSize: '1Gi',
+      monitoringEnabled: true,
+    });
+    expect(screen.queryByText('集群名称不能为空')).not.toBeInTheDocument();
+    expect(screen.queryByText('所属环境不能为空')).not.toBeInTheDocument();
+  });
+
   it.each(['-400001', '-404103', '-409101', '-409102', '-502101', '-620'])(
     'shows create API error %s with returnCode and tid while preserving input',
     async (returnCode) => {
@@ -2149,6 +2177,16 @@ function fillValidCreateForm(
   if (overrides.monitoringEnabled === false) {
     fireEvent.click(screen.getByLabelText('是否启用 Prometheus 采集'));
   }
+}
+
+function setDisplayedInputValue(label: string, value: string) {
+  const input = screen.getByLabelText(label) as HTMLInputElement;
+  const valueSetter = Object.getOwnPropertyDescriptor(
+    window.HTMLInputElement.prototype,
+    'value',
+  )?.set;
+  expect(valueSetter).toEqual(expect.any(Function));
+  valueSetter?.call(input, value);
 }
 
 function fillValidDeleteConfirmation() {

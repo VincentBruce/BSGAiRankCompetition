@@ -1,6 +1,6 @@
 # PHASE 03.04 SPEC - 创建集群前端
 
-- Version: `v1.1`
+- Version: `v1.2`
 - Status: `implemented`
 - Depends on:
   - `docs/02_04_b_cluster_create_execution_contract.md`
@@ -15,6 +15,7 @@
   - `v0.3` (2026-06-07, confirmed): 确认创建集群前端阶段边界，可进入实现。
   - `v1.0` (2026-06-07, implemented): 完成创建集群前端纵切；接入 `POST /api/clusters`、创建表单校验、提交中保护、创建错误与 residual blocker 展示、成功后任务详情跳转，并通过前后端默认门禁。
   - `v1.1` (2026-06-07, implemented): 修正并实现 CPU / Memory / Disk 单位契约；用户只输入数值，前端显示固定单位并转换为后端 Kubernetes quantity。
+  - `v1.2` (2026-06-07, implemented): 修正浏览器恢复 / autofill 可见值与 React state 不一致时的提交校验；提交以当前表单可见值为准。
 
 ## 1. Purpose
 
@@ -288,6 +289,8 @@ Rules:
 Rules:
 
 - 前端校验失败时不得发起 API 请求。
+- 提交校验必须读取当前表单可见值；浏览器恢复 / autofill 导致输入框已显示值但 React state 尚未同步时，不得按空值报错。
+- 提交前应把当前表单可见值同步回表单 state，保证错误展示后输入框内容不丢失。
 - 提交中禁用 submit，防止重复提交。
 - 提交中禁用返回列表入口，避免请求已创建任务但用户未进入任务详情。
 - 若组件被外部卸载，已发出的后端请求不得被前端当作可取消任务处理；回调必须防 stale state update。
@@ -448,6 +451,7 @@ Rules:
 - 默认 monitoring enabled。
 - CPU / Memory / Disk 字段显示固定单位，不要求用户手工输入单位后缀。
 - 前端校验失败不调用 API。
+- 输入框已有浏览器恢复 / autofill 可见值但未触发 React change event 时，提交必须按可见值校验并提交。
 - 提交中禁用 submit。
 - 提交中禁用返回列表入口。
 - 组件卸载后的异步响应不触发 stale state update。
@@ -535,3 +539,5 @@ Rules:
 它接入 02.04 的 `POST /api/clusters`；它不新增后端能力、不实现独立任务进度组件、不展示密码或底层 manifest、不引入新依赖。它的价值是让集群列表具备第一个真实写操作入口，并把长耗时进度交给 03.03 任务详情承接。
 
 `v1.1` 是验收期发现的后置规格修正：CPU / Memory / Disk 单位由 UI 固定呈现并由前端转换为后端 quantity；当前实现已按本规格补齐单位展示、数值校验与请求转换。
+
+`v1.2` 是验收期发现的表单状态修正：提交时以当前表单可见值为准，避免浏览器恢复 / autofill 后用户看到已填值但校验仍按空值处理。
