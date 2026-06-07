@@ -2,7 +2,9 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { ApiClientError } from '../../api/apiErrors';
+import * as clusterApiModule from '../../api/clusterApi';
 import {
+  createCluster,
   getCluster,
   getClusterEvents,
   getClusterResources,
@@ -21,12 +23,16 @@ vi.mock('../../api/clusterApi', () => ({
   getCluster: vi.fn(),
   getClusterResources: vi.fn(),
   getClusterEvents: vi.fn(),
+  createCluster: vi.fn(),
 }));
 
 const mockedListClusters = vi.mocked(listClusters);
 const mockedGetCluster = vi.mocked(getCluster);
 const mockedGetClusterResources = vi.mocked(getClusterResources);
 const mockedGetClusterEvents = vi.mocked(getClusterEvents);
+const mockedCreateCluster = vi.mocked(
+  (clusterApiModule as { createCluster: typeof createCluster }).createCluster,
+);
 
 function envelope<T>(returnMessage: T) {
   return {
@@ -239,6 +245,13 @@ describe('ClustersPage', () => {
     mockedGetCluster.mockResolvedValue(envelope(clusterDetail()));
     mockedGetClusterResources.mockResolvedValue(envelope(resources()));
     mockedGetClusterEvents.mockResolvedValue(envelope(events()));
+    mockedCreateCluster.mockResolvedValue(
+      envelope({
+        clusterId: 'cluster-created-1',
+        taskId: 'task-create-1',
+        taskStatus: 'PENDING',
+      }),
+    );
   });
 
   it('loads the cluster list on first render', async () => {
@@ -358,12 +371,241 @@ describe('ClustersPage', () => {
     );
   });
 
-  it('does not render create or delete buttons', async () => {
+  it('renders the create entry but no delete button', async () => {
     render(<ClustersPage />);
     await screen.findByText('ch-prod-olap');
 
-    expect(screen.queryByRole('button', { name: /创建/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '创建集群' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /删除/ })).not.toBeInTheDocument();
+  });
+
+  it('opens create page from cluster list and returns with query state preserved', async () => {
+    mockedListClusters.mockResolvedValue(
+      envelope(clusterList({ total: 45, page: 1 })),
+    );
+    render(<ClustersPage />);
+    await screen.findByText('ch-prod-olap');
+
+    fireEvent.change(screen.getByLabelText('关键词'), {
+      target: { value: 'analytics' },
+    });
+    fireEvent.change(screen.getByLabelText('生命周期状态'), {
+      target: { value: 'RUNNING' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '查询' }));
+    await waitFor(() =>
+      expect(mockedListClusters).toHaveBeenLastCalledWith({
+        keyword: 'analytics',
+        phase: 'RUNNING',
+        page: 1,
+        size: 20,
+      }),
+    );
+    fireEvent.click(screen.getByRole('button', { name: '下一页' }));
+    await waitFor(() =>
+      expect(mockedListClusters).toHaveBeenLastCalledWith({
+        keyword: 'analytics',
+        phase: 'RUNNING',
+        page: 2,
+        size: 20,
+      }),
+    );
+    expect(screen.getByText('第 2 / 3 页')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '创建集群' }));
+
+    expect(
+      screen.getByRole('heading', { name: '创建 ClickHouse 集群' }),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '返回列表' }));
+
+    expect(screen.getByLabelText('关键词')).toHaveValue('analytics');
+    expect(screen.getByLabelText('生命周期状态')).toHaveValue('RUNNING');
+    expect(screen.getByText('第 2 / 3 页')).toBeInTheDocument();
+  });
+
+  it('renders create form defaults without editable version or Keeper replicas', async () => {
+    render(<ClustersPage />);
+    await screen.findByText('ch-prod-olap');
+    fireEvent.click(screen.getByRole('button', { name: '创建集群' }));
+
+    expect(screen.getByLabelText('ClickHouse 版本')).toHaveValue('26.3.9.8');
+    expect(screen.getByLabelText('ClickHouse 版本')).toHaveAttribute('readonly');
+    expect(screen.getByLabelText('Keeper 副本数')).toHaveValue('3');
+    expect(screen.getByLabelText('Keeper 副本数')).toHaveAttribute('readonly');
+    expect(screen.getByLabelText('是否启用 Prometheus 采集')).toBeChecked();
+  });
+
+  it('does not call create API when frontend validation fails', async () => {
+    render(<ClustersPage />);
+    await screen.findByText('ch-prod-olap');
+    fireEvent.click(screen.getByRole('button', { name: '创建集群' }));
+
+    fireEvent.click(screen.getByRole('button', { name: '创建并查看进度' }));
+
+    expect(mockedCreateCluster).not.toHaveBeenCalled();
+    expect(screen.getByText('集群名称不能为空')).toBeInTheDocument();
+    expect(screen.getByText('所属环境不能为空')).toBeInTheDocument();
+    expect(screen.getByText('ClickHouse CPU 不能为空')).toBeInTheDocument();
+    expect(screen.getByText('ClickHouse Memory 不能为空')).toBeInTheDocument();
+    expect(screen.getByText('ClickHouse 数据盘大小不能为空')).toBeInTheDocument();
+  });
+
+  it('disables submit and back actions while create submit is pending', async () => {
+    mockedCreateCluster.mockReturnValue(new Promise(() => undefined));
+    render(<ClustersPage />);
+    await screen.findByText('ch-prod-olap');
+    fireEvent.click(screen.getByRole('button', { name: '创建集群' }));
+    fillValidCreateForm();
+
+    fireEvent.click(screen.getByRole('button', { name: '创建并查看进度' }));
+
+    expect(screen.getByRole('button', { name: '创建并查看进度' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: '返回列表' })).toBeDisabled();
+  });
+
+  it('does not route stale create response after the page unmounts', async () => {
+    let resolveCreate: (
+      value: Awaited<ReturnType<typeof createCluster>>,
+    ) => void = () => undefined;
+    mockedCreateCluster.mockReturnValue(
+      new Promise((resolve) => {
+        resolveCreate = resolve;
+      }),
+    );
+    const onOpenTask = vi.fn();
+    const { unmount } = render(<ClustersPage onOpenTask={onOpenTask} />);
+    await screen.findByText('ch-prod-olap');
+    fireEvent.click(screen.getByRole('button', { name: '创建集群' }));
+    fillValidCreateForm();
+    fireEvent.click(screen.getByRole('button', { name: '创建并查看进度' }));
+
+    unmount();
+    resolveCreate(
+      envelope({
+        clusterId: 'cluster-created-1',
+        taskId: 'task-create-1',
+        taskStatus: 'PENDING',
+      }),
+    );
+    await Promise.resolve();
+
+    expect(onOpenTask).not.toHaveBeenCalled();
+  });
+
+  it('submits trimmed create request and opens task detail after success', async () => {
+    const onOpenTask = vi.fn();
+    render(<ClustersPage onOpenTask={onOpenTask} />);
+    await screen.findByText('ch-prod-olap');
+    fireEvent.click(screen.getByRole('button', { name: '创建集群' }));
+    fillValidCreateForm({
+      name: ' ch-audit-lake ',
+      namespace: ' audit-prod ',
+      storageClass: ' fast-ssd-retain ',
+      monitoringEnabled: false,
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: '创建并查看进度' }));
+
+    await waitFor(() => expect(onOpenTask).toHaveBeenCalledWith('task-create-1'));
+    expect(mockedCreateCluster).toHaveBeenCalledWith({
+      name: 'ch-audit-lake',
+      namespace: 'audit-prod',
+      clickHouseReplicas: 2,
+      clickHouseCpu: '4',
+      clickHouseMemory: '16Gi',
+      clickHouseDiskSize: '500Gi',
+      storageClass: 'fast-ssd-retain',
+      monitoringEnabled: false,
+    });
+    expect(screen.queryByText(/password|manifest|task params/iu)).not.toBeInTheDocument();
+  });
+
+  it.each(['-400001', '-404103', '-409101', '-409102', '-502101', '-620'])(
+    'shows create API error %s with returnCode and tid while preserving input',
+    async (returnCode) => {
+      mockedCreateCluster.mockRejectedValue(
+        apiError({
+          returnCode,
+          tid: 'tid-999-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+          message: '创建请求未被接受',
+          returnMessage: { message: '创建请求未被接受' },
+        }),
+      );
+      render(<ClustersPage />);
+      await screen.findByText('ch-prod-olap');
+      fireEvent.click(screen.getByRole('button', { name: '创建集群' }));
+      fillValidCreateForm({ name: 'ch-audit-lake' });
+
+      fireEvent.click(screen.getByRole('button', { name: '创建并查看进度' }));
+
+      const alert = await screen.findByRole('alert');
+      expect(alert).toHaveTextContent(returnCode);
+      expect(alert).toHaveTextContent('tid-999-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa');
+      expect(screen.getByLabelText('集群名称')).toHaveValue('ch-audit-lake');
+    },
+  );
+
+  it('renders residual blockers for -409103 through create-local pure text UI', async () => {
+    mockedCreateCluster.mockRejectedValue(
+      apiError({
+        returnCode: '-409103',
+        tid: 'tid-999-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
+        message: '存在同名残留 Kubernetes 资源',
+        returnMessage: {
+          message: '存在同名残留 Kubernetes 资源',
+          blockers: [
+            {
+              kind: 'UnitSet',
+              namespace: 'audit-prod',
+              name: '<img src=x onerror=alert(1)>',
+            },
+          ],
+        },
+      }),
+    );
+    render(<ClustersPage />);
+    await screen.findByText('ch-prod-olap');
+    fireEvent.click(screen.getByRole('button', { name: '创建集群' }));
+    fillValidCreateForm();
+
+    fireEvent.click(screen.getByRole('button', { name: '创建并查看进度' }));
+
+    expect(await screen.findByText('残留资源阻断创建')).toBeInTheDocument();
+    expect(screen.getByText('UnitSet')).toBeInTheDocument();
+    expect(screen.getByText('audit-prod')).toBeInTheDocument();
+    expect(
+      screen.getByText('<img src=x onerror=alert(1)>'),
+    ).toBeInTheDocument();
+    expect(document.querySelector('img')).toBeNull();
+  });
+
+  it('ignores malformed residual blockers and does not render sensitive returnMessage values', async () => {
+    mockedCreateCluster.mockRejectedValue(
+      apiError({
+        returnCode: '-409103',
+        message: '存在同名残留 Kubernetes 资源',
+        returnMessage: {
+          message: '存在同名残留 Kubernetes 资源',
+          blockers: [{ kind: 'UnitSet', namespace: 123, name: 'bad-shape' }],
+          password: 'plain-value',
+          token: 'token-value',
+          kubeconfig: 'kubeconfig-value',
+          stack: 'stack-value',
+        },
+      }),
+    );
+    render(<ClustersPage />);
+    await screen.findByText('ch-prod-olap');
+    fireEvent.click(screen.getByRole('button', { name: '创建集群' }));
+    fillValidCreateForm();
+
+    fireEvent.click(screen.getByRole('button', { name: '创建并查看进度' }));
+
+    await screen.findByRole('alert');
+    expect(screen.queryByText('残留资源阻断创建')).not.toBeInTheDocument();
+    expect(screen.queryByText(/plain-value|token-value|kubeconfig-value|stack-value/u))
+      .not.toBeInTheDocument();
   });
 
   it('opens detail and keeps list query after returning', async () => {
@@ -556,3 +798,38 @@ describe('ClustersPage', () => {
     expect(screen.queryByRole('tab', { name: '凭据' })).not.toBeInTheDocument();
   });
 });
+
+function fillValidCreateForm(
+  overrides: Partial<{
+    name: string;
+    namespace: string;
+    clickHouseCpu: string;
+    clickHouseMemory: string;
+    clickHouseDiskSize: string;
+    storageClass: string;
+    monitoringEnabled: boolean;
+  }> = {},
+) {
+  fireEvent.change(screen.getByLabelText('集群名称'), {
+    target: { value: overrides.name ?? 'ch-audit-lake' },
+  });
+  fireEvent.change(screen.getByLabelText('所属环境'), {
+    target: { value: overrides.namespace ?? 'audit-prod' },
+  });
+  fireEvent.change(screen.getByLabelText('ClickHouse CPU'), {
+    target: { value: overrides.clickHouseCpu ?? '4' },
+  });
+  fireEvent.change(screen.getByLabelText('ClickHouse Memory'), {
+    target: { value: overrides.clickHouseMemory ?? '16Gi' },
+  });
+  fireEvent.change(screen.getByLabelText('ClickHouse 数据盘大小'), {
+    target: { value: overrides.clickHouseDiskSize ?? '500Gi' },
+  });
+  fireEvent.change(screen.getByLabelText('StorageClass'), {
+    target: { value: overrides.storageClass ?? '' },
+  });
+
+  if (overrides.monitoringEnabled === false) {
+    fireEvent.click(screen.getByLabelText('是否启用 Prometheus 采集'));
+  }
+}

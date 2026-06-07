@@ -2,11 +2,13 @@ import type { ApiClient } from './apiClient';
 import { defaultApiClient } from './apiClient';
 import type { ApiEnvelope } from './apiEnvelope';
 import type {
+  ClusterCreateResponse,
   ClusterDetailResponse,
   ClusterEventsResponse,
   ClusterListQuery,
   ClusterListResponse,
   ClusterResourcesResponse,
+  CreateClusterRequest,
 } from './clusterTypes';
 
 export function listClusters(
@@ -57,6 +59,34 @@ export function getClusterEvents(
   return client.get<ClusterEventsResponse>(
     `/api/clusters/${encodePathSegment(clusterId)}/events?${params.toString()}`,
   );
+}
+
+export function createCluster(
+  request: CreateClusterRequest,
+  client: ApiClient = defaultApiClient,
+): Promise<ApiEnvelope<ClusterCreateResponse>> {
+  const storageClass = request.storageClass?.trim() ?? '';
+  const body: CreateClusterRequest = {
+    name: request.name.trim(),
+    namespace: request.namespace.trim(),
+    clickHouseReplicas: request.clickHouseReplicas,
+    clickHouseCpu: request.clickHouseCpu.trim(),
+    clickHouseMemory: request.clickHouseMemory.trim(),
+    clickHouseDiskSize: request.clickHouseDiskSize.trim(),
+    monitoringEnabled: request.monitoringEnabled,
+  };
+
+  if (storageClass.length > 0) {
+    body.storageClass = storageClass;
+  }
+
+  return client.request<ClusterCreateResponse>('/api/clusters', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(body),
+  });
 }
 
 function encodePathSegment(value: string): string {

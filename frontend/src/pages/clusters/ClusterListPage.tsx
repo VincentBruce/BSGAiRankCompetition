@@ -33,6 +33,7 @@ interface ClusterListPageProps {
   onQuery: () => void;
   onReset: () => void;
   onPageChange: (page: number) => void;
+  onOpenCreate: () => void;
   onOpenDetail: (clusterId: string) => void;
   onOpenTask?: (taskId: string) => void;
 }
@@ -44,6 +45,7 @@ export function ClusterListPage({
   onQuery,
   onReset,
   onPageChange,
+  onOpenCreate,
   onOpenDetail,
   onOpenTask,
   onUpdateDraftKeyword,
@@ -64,7 +66,11 @@ export function ClusterListPage({
           <p className="eyebrow">Clusters</p>
           <h1>ClickHouse 集群</h1>
         </div>
-        <span className="phase-badge">Phase 03.02</span>
+        <div className="page-head-actions">
+          <button className="btn primary" onClick={onOpenCreate} type="button">
+            创建集群
+          </button>
+        </div>
       </div>
 
       <form

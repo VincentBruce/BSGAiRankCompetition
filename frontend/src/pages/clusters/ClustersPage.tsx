@@ -10,8 +10,9 @@ import type {
 } from '../../api/clusterTypes';
 import { ClusterDetailPage } from './ClusterDetailPage';
 import { ClusterListPage } from './ClusterListPage';
+import { CreateClusterPage } from './CreateClusterPage';
 
-export type ClusterView = 'list' | 'detail';
+export type ClusterView = 'list' | 'detail' | 'create';
 export type ClusterDetailTab = 'overview' | 'resources' | 'events';
 
 type ListState =
@@ -86,9 +87,19 @@ export function ClustersPage({
     );
   }
 
+  if (view === 'create') {
+    return (
+      <CreateClusterPage
+        onBack={() => setView('list')}
+        onOpenTask={onOpenTask}
+      />
+    );
+  }
+
   return (
     <ClusterListPage
       listState={listState}
+      onOpenCreate={() => setView('create')}
       onOpenDetail={(nextClusterId) => {
         setClusterId(nextClusterId);
         setActiveTab('overview');

@@ -35,6 +35,24 @@ export type ClusterListQuery = {
   size: 20;
 };
 
+export type CreateClusterRequest = {
+  name: string;
+  namespace: string;
+  clickHouseReplicas: 2 | 3;
+  clickHouseCpu: string;
+  clickHouseMemory: string;
+  clickHouseDiskSize: string;
+  storageClass?: string;
+  monitoringEnabled: boolean;
+};
+
+export type ClusterCreateResponse = {
+  clusterId: string;
+  taskId: string;
+  taskStatus: string;
+  [key: string]: JsonValue;
+};
+
 export type ClusterReadinessResponse = {
   status: ReadinessStatus | string;
   reasonCode: string | null;

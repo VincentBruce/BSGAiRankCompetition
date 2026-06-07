@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { ApiClient } from './apiClient';
 import type { ApiEnvelope, JsonValue } from './apiEnvelope';
+import * as clusterApi from './clusterApi';
 import {
   getCluster,
   getClusterEvents,
@@ -21,22 +22,62 @@ function envelope<T extends JsonValue>(returnMessage: T): ApiEnvelope<T> {
 function captureClient(returnMessage: JsonValue = {}): {
   client: ApiClient;
   get: ReturnType<typeof vi.fn>;
+  request: ReturnType<typeof vi.fn>;
 } {
   const get = vi.fn();
+  const request = vi.fn();
   const clientGet: ApiClient['get'] = async <T extends JsonValue = JsonValue>(
     path: string,
   ) => {
     get(path);
     return envelope(returnMessage as T);
   };
+  const clientRequest: ApiClient['request'] = async <
+    T extends JsonValue = JsonValue,
+  >(
+    path: string,
+    init?: RequestInit,
+  ) => {
+    request(path, init);
+    return envelope(returnMessage as T);
+  };
 
   return {
     get,
+    request,
     client: {
       get: clientGet,
-      request: vi.fn(),
+      request: clientRequest,
     },
   };
+}
+
+type CreateClusterFn = (
+  request: {
+    name: string;
+    namespace: string;
+    clickHouseReplicas: 2 | 3;
+    clickHouseCpu: string;
+    clickHouseMemory: string;
+    clickHouseDiskSize: string;
+    storageClass?: string;
+    monitoringEnabled: boolean;
+  },
+  client?: ApiClient,
+) => Promise<
+  ApiEnvelope<{
+    clusterId: string;
+    taskId: string;
+    taskStatus: string;
+    [key: string]: JsonValue;
+  }>
+>;
+
+function requireCreateCluster(): CreateClusterFn {
+  const createCluster = (clusterApi as { createCluster?: CreateClusterFn })
+    .createCluster;
+  expect(createCluster).toEqual(expect.any(Function));
+  return createCluster as CreateClusterFn;
 }
 
 describe('cluster api contract', () => {
@@ -103,5 +144,100 @@ describe('cluster api contract', () => {
     const url = new URL(get.mock.calls[0]?.[0], 'http://localhost');
     expect(url.pathname).toBe('/api/clusters/cluster%2Fone/events');
     expect(url.searchParams.get('limit')).toBe('50');
+  });
+
+  it('posts a trimmed create cluster JSON body without forbidden fields', async () => {
+    const { client, request } = captureClient({
+      clusterId: 'cluster-1',
+      taskId: 'task-create-1',
+      taskStatus: 'RUNNING',
+    });
+
+    await requireCreateCluster()(
+      {
+        name: ' ch-audit-lake ',
+        namespace: ' audit-prod ',
+        clickHouseReplicas: 2,
+        clickHouseCpu: ' 4 ',
+        clickHouseMemory: ' 16Gi ',
+        clickHouseDiskSize: ' 500Gi ',
+        storageClass: ' ',
+        monitoringEnabled: true,
+      },
+      client,
+    );
+
+    expect(request).toHaveBeenCalledWith(
+      '/api/clusters',
+      expect.objectContaining({ method: 'POST' }),
+    );
+    const init = request.mock.calls[0]?.[1] as RequestInit;
+    expect(new Headers(init.headers).get('Content-Type')).toBe('application/json');
+    expect(JSON.parse(String(init.body))).toEqual({
+      name: 'ch-audit-lake',
+      namespace: 'audit-prod',
+      clickHouseReplicas: 2,
+      clickHouseCpu: '4',
+      clickHouseMemory: '16Gi',
+      clickHouseDiskSize: '500Gi',
+      monitoringEnabled: true,
+    });
+    expect(String(init.body)).not.toMatch(
+      /clusterId|clickHouseVersion|keeperReplicas|password|manifest|labels|annotations/u,
+    );
+  });
+
+  it('sends storageClass only when present and keeps monitoringEnabled explicit', async () => {
+    const { client, request } = captureClient({
+      clusterId: 'cluster-1',
+      taskId: 'task-create-1',
+      taskStatus: 'PENDING',
+    });
+
+    await requireCreateCluster()(
+      {
+        name: 'ch-audit-lake',
+        namespace: 'audit-prod',
+        clickHouseReplicas: 3,
+        clickHouseCpu: '4',
+        clickHouseMemory: '16Gi',
+        clickHouseDiskSize: '500Gi',
+        storageClass: ' fast-ssd-retain ',
+        monitoringEnabled: false,
+      },
+      client,
+    );
+
+    const init = request.mock.calls[0]?.[1] as RequestInit;
+    expect(JSON.parse(String(init.body))).toMatchObject({
+      storageClass: 'fast-ssd-retain',
+      monitoringEnabled: false,
+    });
+  });
+
+  it('returns the backend create response as the task handoff contract', async () => {
+    const { client } = captureClient({
+      clusterId: 'cluster-1',
+      taskId: 'task-create-1',
+      taskStatus: 'PENDING',
+      extra: { accepted: true },
+    });
+
+    const result = await requireCreateCluster()(
+      {
+        name: 'ch-audit-lake',
+        namespace: 'audit-prod',
+        clickHouseReplicas: 2,
+        clickHouseCpu: '4',
+        clickHouseMemory: '16Gi',
+        clickHouseDiskSize: '500Gi',
+        monitoringEnabled: true,
+      },
+      client,
+    );
+
+    expect(result.returnMessage.clusterId).toBe('cluster-1');
+    expect(result.returnMessage.taskId).toBe('task-create-1');
+    expect(result.returnMessage.taskStatus).toBe('PENDING');
   });
 });

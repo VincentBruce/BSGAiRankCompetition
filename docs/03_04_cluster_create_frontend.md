@@ -1,7 +1,7 @@
 # PHASE 03.04 SPEC - 创建集群前端
 
-- Version: `v0.3`
-- Status: `confirmed`
+- Version: `v1.0`
+- Status: `implemented`
 - Depends on:
   - `docs/02_04_b_cluster_create_execution_contract.md`
   - `docs/03_01_frontend_contract_foundation.md`
@@ -13,6 +13,7 @@
   - `v0.1` (2026-06-07, draft): 初版草案；定义创建集群表单、提交、错误展示与提交成功后跳转任务详情。
   - `v0.2` (2026-06-07, draft): 收紧 create blocker 渲染归属、共享错误组件边界与创建错误码测试口径。
   - `v0.3` (2026-06-07, confirmed): 确认创建集群前端阶段边界，可进入实现。
+  - `v1.0` (2026-06-07, implemented): 完成创建集群前端纵切；接入 `POST /api/clusters`、创建表单校验、提交中保护、创建错误与 residual blocker 展示、成功后任务详情跳转，并通过前后端默认门禁。
 
 ## 1. Purpose
 
